@@ -1075,6 +1075,7 @@ static const RtSymbol gbSymbols[] = {
     {"io_rio_loop", 0x0818fb86},
     {"InputInit", 0x0808c320},
     {"CheckFileIntegrity", 0x080b6440},
+    {"DiagCheckAllFiles", 0x0816c150},
     {"IrInit", 0x0847ed7c},
     {"IrGunActive", 0x0847ea58},
     {"IrGunRaw", 0x0847f7b1},
@@ -1088,6 +1089,9 @@ static const RtStub gbStubs[] = {
     {"TracerGuard", 1},
     // The loader supplies the camera reports; no hardware camera threads.
     {"IrInit", 0},
+    // The boot pass over every file answered "no bad files": the test and
+    // its "Press START to skip File Test." wait never run.
+    {"DiagCheckAllFiles", 0},
     {NULL, 0},
 };
 
