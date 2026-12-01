@@ -440,9 +440,11 @@ static const RtSymbol twdSymbols[] = {
     {NULL, 0},
 };
 
-// The Walking Dead: the boot file check answered "no bad files".
+// The Walking Dead: the boot file check answered "no bad files", and the
+// RIO board reported connected (the status code 0, not a boolean).
 static const RtStub twdStubs[] = {
     {"DiagCheckAllFiles", 0},
+    {"RIO_Connected", 0},
     {NULL, 0},
 };
 
@@ -2395,7 +2397,7 @@ static const RtGame rtGames[] = {
         .aspect = 0x08ac0408,
         // "push %ebp; push %edi; push %esi; push %ebx; mov $0x1,%ebx"
         .parseArgsPrologue = 9,
-        .stubs = gaStubs,
+        // .stubs is set above (twdStubs): a second specifier here would win.
         .rootPath = "/pm",
         .pathAliases = twdPathAliases,
     },
