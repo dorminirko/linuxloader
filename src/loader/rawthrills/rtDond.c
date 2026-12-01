@@ -463,11 +463,13 @@ static void installLanguage(void)
     static const char *const sections[] = {"DealOrNoDeal", "Deal or No Deal", "DealOrNoDealDeluxe",
                                            "dealorno",    "DEALORNO",        "DOND",  "dond", NULL};
     // SetLanguage builds its paths from both roots; the text itself has to be
-    // on the disc, or forcing the index only makes the boot fail.
-    static const char *const data[] = {"g3/donddata/translation/chinese/chinese.csv",
-                                       "g3/donddata/translation/chinese",
-                                       "g3/donddata/translation_app/chinese/chinese.csv",
-                                       "g3/donddata/translation_app/chinese", NULL};
+    // on the disc, or forcing the index only makes the boot fail. The disc
+    // layout is <game dir>/donddata/translation/chinese.csv (this build's root
+    // is /g3), so ask the loader's own redirect for the path the game would
+    // open rather than guess at the directory names.
+    static const char *const data[] = {"/g3/donddata/translation/chinese.csv",
+                                       "/g3/donddata/translation_app/chinese.csv",
+                                       "/g3/donddata/translation/chinese/chinese.csv", NULL};
     int value = -1, present = 0;
 
     for (const char *const *section = sections; *section; section++)
@@ -481,17 +483,17 @@ static void installLanguage(void)
     for (const char *const *path = data; *path; path++)
     {
         char local[PATH_MAX];
-        int n = snprintf(local, sizeof(local), "%s/%s", rtGameDir(), *path);
-        if (n > 0 && n < (int)sizeof(local) && access(local, F_OK) == 0)
+        const char *local2 = rtRedirectPath(*path, local, sizeof(local));
+        if (local2 && access(local2, F_OK) == 0)
         {
             present = 1;
-            printf("[DOND] chinese data %s\n", *path);
+            printf("[DOND] chinese data %s -> %s\n", *path, local2);
             break;
         }
     }
     if (!present)
     {
-        printf("[DOND] FORCE_CHINESE ignored: no chinese text under g3/donddata/translation\n");
+        printf("[DOND] FORCE_CHINESE ignored: no chinese.csv under %s/donddata/translation\n", rtGameDir());
         fflush(stdout);
         return;
     }
