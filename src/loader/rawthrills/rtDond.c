@@ -422,12 +422,71 @@ static int dongleWriteWheel(int type)
     return 0;
 }
 
+static void installLanguage(void);
+
 void rtDondInstall(const RtGame *game)
 {
-    (void)game;
     wheelType = rtSymbol("DongleWheelType");
     if (wheelType && (rtDetour("DongleCheck", dongleCheck) != 0 || rtDetour("DongleWriteWheel", dongleWriteWheel) != 0))
         log_warn("Raw Thrills: Deal or No Deal Deluxe's dongle not installed");
+    if (game && game->crc32 == DEAL_OR_NO_DEAL_DELUXE_RT)
+        installLanguage();
+}
+
+// ---------------------------------------------------------------------------
+// Deluxe's language, the same way as Terminator Salvation's: a country table
+// holds it, and the text comes from the directory that index names.
+//
+// The table is twelve 0x30-byte records (USA, Australia, Canada, UK, Japan,
+// China, then their dev builds), each with its name at +0x08, the index at
+// +0x0c, and the cabinet's servers and certificate paths after it. The boot
+// reads the saved country's record (+0x0c) and hands it to SetLanguage()
+// (0x8059d80), which selects the first of the four text directories it holds
+// -- /english, /japanese, /chinese, /spanish -- and loads that language's csv
+// files from /g3/donddata/translation. A second boot path picks english or
+// spanish by itself. FORCE_CHINESE (2) writes the table's indexes and answers
+// SetLanguage() with chinese, so both paths load chinese whatever the country.
+// SetLanguage() is "push ebp; mov esp,ebp; push edi; push esi; push ebx;
+// sub esp,0x21c" (12 bytes to copy).
+
+#define DOND_COUNTRY_TABLE 0x08477bc0
+#define DOND_COUNTRY_STRIDE 0x30
+#define DOND_COUNTRY_COUNT 12
+#define DOND_COUNTRY_LANG 0x0c
+#define DOND_LANG_CHINESE 2
+
+static int (*setLanguageOrig)(int language);
+
+static int setLanguageChinese(int language)
+{
+    (void)language;
+    return setLanguageOrig(DOND_LANG_CHINESE);
+}
+
+static void installLanguage(void)
+{
+    // The section the operator wrote it under: the plausible spellings.
+    static const char *const sections[] = {"DealOrNoDeal", "Deal or No Deal", "DealOrNoDealDeluxe",
+                                           "dealorno",    "DEALORNO",        "DOND",  "dond", NULL};
+    int value = -1;
+
+    for (const char *const *section = sections; *section; section++)
+    {
+        value = configIniFlag(*section, "FORCE_CHINESE", -1);
+        if (value >= 0)
+            break;
+    }
+    if (value <= 0)
+        return;
+    for (int record = 0; record < DOND_COUNTRY_COUNT; record++)
+        *(volatile uint32_t *)(uintptr_t)(DOND_COUNTRY_TABLE + record * DOND_COUNTRY_STRIDE + DOND_COUNTRY_LANG) =
+            DOND_LANG_CHINESE;
+    setLanguageOrig = rtTrampoline("SetLanguage", 12);
+    if (setLanguageOrig)
+        rtDetour("SetLanguage", (void *)setLanguageChinese);
+    else
+        log_warn("Raw Thrills: SetLanguage not found, the country table alone selects the language");
+    log_info("Raw Thrills: Deal or No Deal Deluxe language forced to chinese (FORCE_CHINESE).");
 }
 
 void *rtDondOverride(const char *name)
