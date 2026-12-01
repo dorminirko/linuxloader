@@ -52,20 +52,16 @@ typedef struct
 // ...).
 static const DesktopKey keyMap[] = {
     {'1', PLAYER_1, BUTTON_START},
-    {'I', PLAYER_1, BUTTON_START},
     {'2', PLAYER_2, BUTTON_START},
-    {'O', PLAYER_2, BUTTON_START},
-    {'5', -1, 0},                    // 5: coin 1
-    {'U', -1, 0},                    // U: coin 1
-    {'6', -1, 1},                    // 6: coin 2
-    {VK_F1, PLAYER_1, BUTTON_SERVICE}, // F1
-    {'P', PLAYER_1, BUTTON_SERVICE},
-    {VK_SPACE, PLAYER_1, BUTTON_1},  // space: P1's button (a gun's trigger)
+    {VK_F3, -1, 0},                    // F3: coin 1
+    {VK_F4, -1, 1},                    // F4: coin 2
+    {VK_F1, SYSTEM, BUTTON_TEST},      // F1
+    {VK_F2, PLAYER_1, BUTTON_SERVICE}, // F2
+    {VK_SPACE, PLAYER_1, BUTTON_1},    // space: P1's button (a gun's trigger)
     {'Z', PLAYER_1, BUTTON_2},
     {'X', PLAYER_1, BUTTON_3},
     {'C', PLAYER_1, BUTTON_4},
     {'V', PLAYER_1, BUTTON_5},
-    {VK_F2, SYSTEM, BUTTON_TEST},
     {VK_UP, PLAYER_1, BUTTON_UP},
     {VK_DOWN, PLAYER_1, BUTTON_DOWN},
     {VK_LEFT, PLAYER_1, BUTTON_LEFT},
@@ -82,20 +78,16 @@ static const DesktopKey keyMap[] = {
 #else
 static const DesktopKey keyMap[] = {
     {0x31, PLAYER_1, BUTTON_START},    // 1
-    {0x69, PLAYER_1, BUTTON_START},    // i
     {0x32, PLAYER_2, BUTTON_START},    // 2
-    {0x6f, PLAYER_2, BUTTON_START},    // o
-    {0x35, -1, 0},                     // 5: coin 1
-    {0x75, -1, 0},                     // u: coin 1
-    {0x36, -1, 1},                     // 6: coin 2
-    {0xffbe, PLAYER_1, BUTTON_SERVICE}, // F1
-    {0x70, PLAYER_1, BUTTON_SERVICE},  // p
+    {0xffc0, -1, 0},                   // F3: coin 1
+    {0xffc1, -1, 1},                   // F4: coin 2
+    {0xffbe, SYSTEM, BUTTON_TEST},     // F1
+    {0xffbf, PLAYER_1, BUTTON_SERVICE},// F2
     {0x20, PLAYER_1, BUTTON_1},        // space: P1's button (a gun's trigger)
     {0x7a, PLAYER_1, BUTTON_2},        // z
     {0x78, PLAYER_1, BUTTON_3},        // x
     {0x63, PLAYER_1, BUTTON_4},        // c
     {0x76, PLAYER_1, BUTTON_5},        // v
-    {0xffbf, SYSTEM, BUTTON_TEST},     // F2
     {0xff52, PLAYER_1, BUTTON_UP},
     {0xff54, PLAYER_1, BUTTON_DOWN},
     {0xff51, PLAYER_1, BUTTON_LEFT},
