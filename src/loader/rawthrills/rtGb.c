@@ -42,8 +42,25 @@ void rtGbInstall(const RtGame *game)
     // Its gun axes run opposite to the desktop pointer's: the calibration
     // asks for the corners in the picture's order, so the pointer must be
     // reported the same way. Both are switchable from the ini.
-    rtGunInvertXAim = configIniFlag("Ghostbusters", "GUN_FLIP_X", 0);
-    rtGunInvertYAim = configIniFlag("Ghostbusters", "GUN_FLIP_Y", 0);
+    // The section as the operator writes it (a capital or a space should not
+    // lose the switch), and the resolved values on the console: the loader's
+    // logger does not reach it.
+    static const char *const sections[] = {"Ghostbusters", "ghostbusters", "GHOSTBUSTERS", "GB", "gb",
+                                           "Ghostbusters Arcade", "GhostbustersArcade", NULL};
+    int flipX = -1, flipY = -1;
+    const char *used = NULL;
+
+    for (const char *const *section = sections; *section && flipX < 0 && flipY < 0; section++)
+    {
+        flipX = configIniFlag(*section, "GUN_FLIP_X", -1);
+        flipY = configIniFlag(*section, "GUN_FLIP_Y", -1);
+        if (flipX >= 0 || flipY >= 0)
+            used = *section;
+    }
+    rtGunInvertXAim = flipX >= 0 ? flipX : 0;
+    rtGunInvertYAim = flipY >= 0 ? flipY : 0;
+    printf("[GB] ini [%s] GUN_FLIP_X=%d GUN_FLIP_Y=%d\n", used ? used : "none", rtGunInvertXAim, rtGunInvertYAim);
+    fflush(stdout);
     inputInitOrig = rtTrampoline("InputInit", 6);
     if (!inputInitOrig || rtDetour("InputInit", inputInit) != 0)
         log_error("Ghostbusters: IR input backend could not be enabled");
