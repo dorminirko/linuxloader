@@ -1118,6 +1118,10 @@ static const RtSymbol gbSymbols[] = {
     {"IrGunRawFiltered", 0x0847f829},
     {"IrGunAim", 0x0848014a},
     {"IrGunButton", 0x0847fa8e},
+    // io_set_input_aim_window(slot, min, max): the axis window the aim is
+    // mapped into (slot +0x24/+0x28/+0x2c). The calibration fills it with the
+    // mirrored pair, which is why the sighting lands upside down.
+    {"AimWindowSet", 0x0818afa8},
     {NULL, 0},
 };
 
