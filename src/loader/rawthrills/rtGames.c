@@ -1325,6 +1325,26 @@ static const RtIoInput aaIoInputs[] = {
     {RT_IO_END, 0, 0, 0},
 };
 
+// Its cabinet switches read as Aliens Armageddon's, except that the coin
+// slots are the other way round: P1's coin is 0x14d and P2's 0x14c. The
+// start buttons are still the switch slots below; F3 and F4 reach the coin
+// switches through the desktop keys.
+static const RtIoInput gbIoInputs[] = {
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_1},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_1},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, AA_IO_DIAG, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_VOL_UP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_VOL_DOWN, BUTTON_DOWN},
+    {RT_IO_COIN, 0, AA_IO_COIN1, 0},
+    {RT_IO_COIN, 1, AA_IO_COIN0, 0},
+    {RT_IO_END, 0, 0, 0},
+};
+
+
 // Its language is a setting in the game's own config database, not a menu
 // item: GetConfig("languages", "language") hands back an entry whose value
 // (at +0x48) indexes the names at 0x0873c530 -- english, spanish, chinese,
@@ -2489,7 +2509,7 @@ static const RtGame rtGames[] = {
         // Cabinet switches use the same I/O slots as Aliens Armageddon.
         .ioLoopSymbol = "io_rio_loop",
         .ioLoopPrologue = 6,
-        .ioInputs = aaIoInputs,
+        .ioInputs = gbIoInputs,
         .ioDesktop = 1,
         .irGunActiveSymbol = "IrGunActive",
         .irGunRawSymbols = {"IrGunRaw", "IrGunRawFiltered"},

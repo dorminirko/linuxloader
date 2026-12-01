@@ -33,6 +33,10 @@ const char *rtRedirectCommand(const char *command, char *buf, size_t size);
 // Resolve a translation directory the game is made to use (rtGames.c, the
 // per-game language switch); a no-op with no switch.
 void rtLocalizePath(char *path, size_t size);
+// The desktop pointer's gun axes: -1 the game's own orientation, 0 and 1
+// forced (rtIo.c, set by a game's install from its ini).
+extern int rtGunInvertXAim;
+extern int rtGunInvertYAim;
 
 // Helpers shared by the rawthrills modules.
 // The monotonic clock and a sleep, for the per-game modules (ms).

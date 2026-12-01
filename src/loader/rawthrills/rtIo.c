@@ -491,7 +491,9 @@ static int irGunOnScreen(int gun, float *x, float *y)
     // fill it (the desktop pointer is already the picture's).
     if (!ioFromDesktop && !frameScaleWindowToGame(x, y))
         return 0;
-    if (currentGame->irGunInvertX)
+    // A game's own raw range may run the other way; GUN_FLIP_X overrides it
+    // for the desktop pointer and the mouse (rtGbInstall).
+    if (rtGunInvertXAim >= 0 ? rtGunInvertXAim : currentGame->irGunInvertX)
         *x = 1.f - *x;
     if (currentGame->irAbsGunInvertX && irGunAbsoluteAxis(gun, 0))
         *x = 1.f - *x;
@@ -537,6 +539,10 @@ static int irGunRaw(int gun, float *x, float *y)
 // guns and mice point where they aim already, so the game's calibration,
 // which only worked for the first gun, is left out.
 #define IR_GUN_SLOT 0x181
+// Overrides of the per-game gun orientation (rtGames.c, GUN_FLIP_X/Y): -1
+// keeps the descriptor's, 0 and 1 force the axis.
+int rtGunInvertXAim = -1;
+int rtGunInvertYAim = -1;
 #define IR_GUN_BUTTON_SLOT_SIZE 0x2c
 static int irGunAim(int gun, float *x, float *y)
 {
@@ -580,8 +586,11 @@ static int irGunAim(int gun, float *x, float *y)
         ioSetInputRawRange(IR_GUN_SLOT + 2 * gun + 1, sy[6], sy[5]);
         log_info("Raw Thrills: gun %d reversed Y calibration bounds normalized", gun + 1);
     }
+    // Y up, as io_irtrack expects; GUN_FLIP_Y turns that around for a game
+    // whose own aim runs downwards.
+    float fy = (rtGunInvertYAim >= 0 ? rtGunInvertYAim : 1) ? 1.f - py : py;
     *x = sx[5] + px * (sx[6] - sx[5]);
-    *y = sy[5] + (1.f - py) * (sy[6] - sy[5]);
+    *y = sy[5] + fy * (sy[6] - sy[5]);
 #ifdef _WIN32
     {
         // About 10 lines a second per gun (LL_RAWGUN_TRACE).

@@ -9,6 +9,7 @@
 
 #include "rawthrills.h"
 #include "../log/log.h"
+#include "../config/config.h"
 
 static int (*inputInitOrig)(int flags);
 static int (*checkFileOrig)(const char *path, void *buffer, int length);
@@ -38,6 +39,11 @@ static int checkFile(const char *path, void *buffer, int length)
 void rtGbInstall(const RtGame *game)
 {
     (void)game;
+    // Its gun axes run opposite to the desktop pointer's: the calibration
+    // asks for the corners in the picture's order, so the pointer must be
+    // reported the same way. Both are switchable from the ini.
+    rtGunInvertXAim = configIniFlag("Ghostbusters", "GUN_FLIP_X", 0);
+    rtGunInvertYAim = configIniFlag("Ghostbusters", "GUN_FLIP_Y", 0);
     inputInitOrig = rtTrampoline("InputInit", 6);
     if (!inputInitOrig || rtDetour("InputInit", inputInit) != 0)
         log_error("Ghostbusters: IR input backend could not be enabled");
