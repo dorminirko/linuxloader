@@ -529,6 +529,17 @@ static int irGunRaw(int gun, float *x, float *y)
         *x = *y = -1.f;
         return 0;
     }
+    {
+        static int shown;
+
+        if (!shown && currentGame && currentGame->irGunRawSymbols[0] &&
+            !strcmp(currentGame->irGunRawSymbols[0], "IrGunRaw") && rtGunInvertXAim >= 0)
+        {
+            shown = 1;
+            printf("[GB] raw gun %d %.1f,%.1f\n", gun, *x * IR_CAMERA_WIDTH, *y * IR_CAMERA_HEIGHT);
+            fflush(stdout);
+        }
+    }
     *x *= IR_CAMERA_WIDTH;
     *y *= IR_CAMERA_HEIGHT;
     return 0;
@@ -591,6 +602,17 @@ static int irGunAim(int gun, float *x, float *y)
     float fy = (rtGunInvertYAim >= 0 ? rtGunInvertYAim : 1) ? 1.f - py : py;
     *x = sx[5] + px * (sx[6] - sx[5]);
     *y = sy[5] + fy * (sy[6] - sy[5]);
+    {
+        static int shownAim;
+
+        if (!shownAim && rtGunInvertYAim >= 0)
+        {
+            shownAim = 1;
+            printf("[GB] aim gun %d pos %.3f,%.3f -> raw %.1f,%.1f (flip X %d Y %d)\n", gun, px, py, *x, *y,
+                   rtGunInvertXAim, rtGunInvertYAim);
+            fflush(stdout);
+        }
+    }
 #ifdef _WIN32
     {
         // About 10 lines a second per gun (LL_RAWGUN_TRACE).
