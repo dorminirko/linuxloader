@@ -13,33 +13,6 @@
 
 static int (*inputInitOrig)(int flags);
 static int (*checkFileOrig)(const char *path, void *buffer, int length);
-static int (*aimWindowOrig)(int slot, float low, float high);
-static int aimWindowSwap;
-
-// Ghostbusters' own aim space runs the other way round from the picture: the
-// calibration hands the axis window (slot +0x24/+0x28/+0x2c) either as
-// 0.1,0.9 or as 0.9,0.1 depending only on which corner was asked for first,
-// and only the 0.9,0.1 one leaves the sighting on the corner being aimed at.
-// A desktop pointer shooting the corners in the order the game asks for lands
-// on 0.1,0.9, so the pointer is drawn mirrored. The raw range (slot
-// +0x14/+0x18) is untouched here: it is what the aim is computed from, and
-// rtIo already sorts it.
-static int aimWindow(int slot, float low, float high)
-{
-    switch (slot)
-    {
-    case 0x14b: // player 1 Y
-    case 0x14c: // player 1 X
-    case 0x156: // player 2 Y
-    case 0x157: // player 2 X
-        if (aimWindowSwap)
-            return aimWindowOrig(slot, low > high ? low : high, low > high ? high : low);
-        break;
-    default:
-        break;
-    }
-    return aimWindowOrig(slot, low, high);
-}
 
 static int inputInit(int flags)
 {
@@ -88,16 +61,6 @@ void rtGbInstall(const RtGame *game)
     rtGunInvertYAim = flipY >= 0 ? flipY : 0;
     printf("[GB] ini [%s] GUN_FLIP_X=%d GUN_FLIP_Y=%d\n", used ? used : "none", rtGunInvertXAim, rtGunInvertYAim);
     fflush(stdout);
-    // On by default: it is the fix for the mirrored calibration. 0 lets the
-    // game keep the window it derives (a cabinet gun's behaviour).
-    {
-        int swap = -1;
-        for (const char *const *section = sections; *section && swap < 0; section++)
-            swap = configIniFlag(*section, "GUN_WINDOW_SWAP", -1);
-        aimWindowSwap = swap >= 0 ? (swap != 0) : 1;
-        printf("[GB] GUN_WINDOW_SWAP=%d\n", aimWindowSwap);
-        fflush(stdout);
-    }
     inputInitOrig = rtTrampoline("InputInit", 6);
     if (!inputInitOrig || rtDetour("InputInit", inputInit) != 0)
         log_error("Ghostbusters: IR input backend could not be enabled");
@@ -105,8 +68,4 @@ void rtGbInstall(const RtGame *game)
     checkFileOrig = rtTrampoline("CheckFileIntegrity", 9);
     if (!checkFileOrig || rtDetour("CheckFileIntegrity", checkFile) != 0)
         log_error("Ghostbusters: missing shader backup exception could not be installed");
-    // push ebp; mov ebp,esp; sub $0x28,esp (6 whole bytes).
-    aimWindowOrig = rtTrampoline("AimWindowSet", 6);
-    if (!aimWindowOrig || rtDetour("AimWindowSet", aimWindow) != 0)
-        log_error("Ghostbusters: gun aim window could not be corrected");
 }
