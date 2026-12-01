@@ -640,13 +640,6 @@ static int irGunButton(int gun, int button)
     if (!irGunActive(gun) || button < 0 || button >= 4 || !bits[button])
         return 0;
     held = (io->state.inputSwitch[PLAYER_1 + gun] & bits[button]) != 0;
-#ifdef _WIN32
-    // Ghostbusters starts a player from its gun's trigger, not from the
-    // cabinet's start switches (its own key never reaches the game): the
-    // keyboard's START key counts as that gun's trigger.
-    if (!held && !button && ioFromDesktop && currentGame && currentGame->crc32 == GHOSTBUSTERS_RT)
-        held = (desktopKeyboardState()->state.inputSwitch[PLAYER_1 + gun] & BUTTON_START) != 0;
-#endif
     rtSwitchCount(&count[gun][button], &wasHeld[gun][button], held,
                   rtSwitchTaps(io, PLAYER_1 + gun, bits[button], &lastPresses[gun][button]),
                   irGunButtonInverted(gun, button));
