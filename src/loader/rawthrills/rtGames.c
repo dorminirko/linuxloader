@@ -1118,10 +1118,6 @@ static const RtSymbol gbSymbols[] = {
     {"IrGunRawFiltered", 0x0847f829},
     {"IrGunAim", 0x0848014a},
     {"IrGunButton", 0x0847fa8e},
-    // io_set_input_aim_window(slot, min, max): the axis window the aim is
-    // mapped into (slot +0x24/+0x28/+0x2c). The calibration fills it with the
-    // mirrored pair, which is why the sighting lands upside down.
-    {"AimWindowSet", 0x0818afa8},
     {NULL, 0},
 };
 
@@ -1336,16 +1332,27 @@ static const RtIoInput aaIoInputs[] = {
 // slots are the other way round: P1's coin is 0x14d and P2's 0x14c. The
 // start buttons are still the switch slots below; F3 and F4 reach the coin
 // switches through the desktop keys.
+// The cabinet switches this build reads, from its own switch test list (the
+// {id, name} table at 0x8aa63c0, strings ": SwitchTestCabStart0" and on):
+// 0x177 P1 START, 0x178 P2 START, 0x17b/0x17c volume, 0x17d SERVICE, 0x17e
+// DIAG, 0x17f..0x182 coin 0..3. They are not Aliens Armageddon's ids: 0x154
+// and 0x155, which this loader was feeding, are gun 0's buttons 6 and 7 here,
+// so the start keys reached nothing (and the trigger started the game).
+#define GB_IO_START0 0x177
+#define GB_IO_START1 0x178
+#define GB_IO_VOL_UP 0x17b
+#define GB_IO_VOL_DOWN 0x17c
+#define GB_IO_SERVICE 0x17d
+#define GB_IO_DIAG 0x17e
 static const RtIoInput gbIoInputs[] = {
-    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_START},
-    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_1},
-    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_START},
-    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_1},
-    {RT_IO_SWITCH, PLAYER_1, AA_IO_SERVICE, BUTTON_SERVICE},
-    {RT_IO_SWITCH, PLAYER_2, AA_IO_SERVICE, BUTTON_SERVICE},
-    {RT_IO_SWITCH, SYSTEM, AA_IO_DIAG, BUTTON_TEST},
-    {RT_IO_SWITCH, PLAYER_1, AA_IO_VOL_UP, BUTTON_UP},
-    {RT_IO_SWITCH, PLAYER_1, AA_IO_VOL_DOWN, BUTTON_DOWN},
+    {RT_IO_SWITCH, PLAYER_1, GB_IO_START0, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, GB_IO_START1, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, GB_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, PLAYER_2, GB_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, GB_IO_DIAG, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, GB_IO_VOL_UP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, GB_IO_VOL_DOWN, BUTTON_DOWN},
+    // Coins: the mech's own inputs, the pair this build already credits with.
     {RT_IO_COIN, 0, AA_IO_COIN1, 0},
     {RT_IO_COIN, 1, AA_IO_COIN0, 0},
     {RT_IO_END, 0, 0, 0},
