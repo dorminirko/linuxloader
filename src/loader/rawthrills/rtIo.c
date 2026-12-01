@@ -529,17 +529,6 @@ static int irGunRaw(int gun, float *x, float *y)
         *x = *y = -1.f;
         return 0;
     }
-    {
-        static int shown;
-
-        if (!shown && currentGame && currentGame->irGunRawSymbols[0] &&
-            !strcmp(currentGame->irGunRawSymbols[0], "IrGunRaw") && rtGunInvertXAim >= 0)
-        {
-            shown = 1;
-            printf("[GB] raw gun %d %.1f,%.1f\n", gun, *x * IR_CAMERA_WIDTH, *y * IR_CAMERA_HEIGHT);
-            fflush(stdout);
-        }
-    }
     *x *= IR_CAMERA_WIDTH;
     *y *= IR_CAMERA_HEIGHT;
     return 0;
@@ -602,17 +591,6 @@ static int irGunAim(int gun, float *x, float *y)
     float fy = (rtGunInvertYAim >= 0 ? rtGunInvertYAim : 1) ? 1.f - py : py;
     *x = sx[5] + px * (sx[6] - sx[5]);
     *y = sy[5] + fy * (sy[6] - sy[5]);
-    {
-        static int shownAim;
-
-        if (!shownAim && rtGunInvertYAim >= 0)
-        {
-            shownAim = 1;
-            printf("[GB] aim gun %d pos %.3f,%.3f -> raw %.1f,%.1f (flip X %d Y %d)\n", gun, px, py, *x, *y,
-                   rtGunInvertXAim, rtGunInvertYAim);
-            fflush(stdout);
-        }
-    }
 #ifdef _WIN32
     {
         // About 10 lines a second per gun (LL_RAWGUN_TRACE).
@@ -657,11 +635,19 @@ static int irGunButton(int gun, int button)
     static int wasHeld[2][4];
     static unsigned int lastPresses[2][4];
     JVSIO *io = ioFromDesktop ? desktopInputState() : getJVSIO();
+    int held;
 
     if (!irGunActive(gun) || button < 0 || button >= 4 || !bits[button])
         return 0;
-    rtSwitchCount(&count[gun][button], &wasHeld[gun][button],
-                  (io->state.inputSwitch[PLAYER_1 + gun] & bits[button]) != 0,
+    held = (io->state.inputSwitch[PLAYER_1 + gun] & bits[button]) != 0;
+#ifdef _WIN32
+    // Ghostbusters starts a player from its gun's trigger, not from the
+    // cabinet's start switches (its own key never reaches the game): the
+    // keyboard's START key counts as that gun's trigger.
+    if (!held && !button && ioFromDesktop && currentGame && currentGame->crc32 == GHOSTBUSTERS_RT)
+        held = (desktopKeyboardState()->state.inputSwitch[PLAYER_1 + gun] & BUTTON_START) != 0;
+#endif
+    rtSwitchCount(&count[gun][button], &wasHeld[gun][button], held,
                   rtSwitchTaps(io, PLAYER_1 + gun, bits[button], &lastPresses[gun][button]),
                   irGunButtonInverted(gun, button));
     return (int)count[gun][button];
