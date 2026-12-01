@@ -27,6 +27,11 @@
 #ifndef _WIN32
 #include <dlfcn.h>
 #endif
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 #include <glad/gl.h>
 #include <SDL3/SDL_gamepad.h>
 #include <limits.h>
@@ -457,6 +462,48 @@ void rtDondInstall(const RtGame *game)
 #define DOND_COUNTRY_LANG 0x0c
 #define DOND_LANG_CHINESE 2
 
+// The boot selects the language twice more after the country table: both
+// 0x80d2dc0 and 0x81189f8 read the country and then push 3 (spanish) or 0
+// (english) for SetLanguage, overriding the table. Their two arguments are
+// plain "mov dword [esp], imm" (C7 04 24 xx xx xx xx), so while FORCE_CHINESE
+// is on the constants become chinese: every reload asks for it, and the
+// function itself stays untouched (detouring it kept this build off its
+// main screen).
+static const uint32_t dondLanguageArgs[] = {0x080d2dbc, 0x080d2dd3, 0x081189f4, 0x08118a0b};
+#define DOND_LANG_IMM_CHINESE 2u
+
+static void patchLanguageArgs(void)
+{
+    for (size_t i = 0; i < sizeof(dondLanguageArgs) / sizeof(dondLanguageArgs[0]); i++)
+    {
+        uint32_t a = dondLanguageArgs[i];
+        uintptr_t page = a & ~(uintptr_t)0xfff;
+        const uint8_t *op = (const uint8_t *)(uintptr_t)(a - 3);
+        if (op[0] != 0xc7 || op[1] != 0x04 || op[2] != 0x24)
+        {
+            printf("[DOND] language argument at %#x not as expected (%02x %02x %02x)\n", a, op[0], op[1], op[2]);
+            continue;
+        }
+#ifdef _WIN32
+        DWORD old;
+        if (!VirtualProtect((void *)page, (a + 4 - page + 0xfff) & ~(uintptr_t)0xfff, PAGE_EXECUTE_READWRITE, &old))
+        {
+            printf("[DOND] cannot patch language argument at %#x\n", a);
+            continue;
+        }
+#else
+        if (mprotect((void *)page, (a + 4 - page + 0xfff) & ~(uintptr_t)0xfff, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
+        {
+            printf("[DOND] cannot patch language argument at %#x\n", a);
+            continue;
+        }
+#endif
+        *(volatile uint32_t *)(uintptr_t)a = DOND_LANG_IMM_CHINESE;
+    }
+    printf("[DOND] language arguments set to chinese\n");
+    fflush(stdout);
+}
+
 static void installLanguage(void)
 {
     // The section the operator wrote it under: the plausible spellings.
@@ -505,6 +552,7 @@ static void installLanguage(void)
         *(volatile uint32_t *)(uintptr_t)(DOND_COUNTRY_TABLE + record * DOND_COUNTRY_STRIDE + DOND_COUNTRY_LANG) =
             DOND_LANG_CHINESE;
     printf("[DOND] country table set to chinese (FORCE_CHINESE)\n");
+    patchLanguageArgs();
     fflush(stdout);
     log_info("Raw Thrills: Deal or No Deal Deluxe language forced to chinese (FORCE_CHINESE).");
 }
