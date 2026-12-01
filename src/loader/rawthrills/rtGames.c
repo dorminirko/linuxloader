@@ -867,6 +867,9 @@ static const RtSymbol dondDlxSymbols[] = {
     // The wheel type's write to the dongle (type), and the wheel type.
     {"DongleWriteWheel", 0x0811d380},
     {"DongleWheelType", 0x085c6c48},
+    // The text's language: its argument picks one of /english, /japanese,
+    // /chinese, /spanish under /g3/donddata/translation (FORCE_CHINESE).
+    {"SetLanguage", 0x08059d80},
     {NULL, 0},
 };
 
