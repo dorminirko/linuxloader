@@ -29,11 +29,13 @@
 #endif
 #include <glad/gl.h>
 #include <SDL3/SDL_gamepad.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "rawthrills.h"
 #include "rtGame.h"
@@ -443,11 +445,11 @@ void rtDondInstall(const RtGame *game)
 // reads the saved country's record (+0x0c) and hands it to SetLanguage()
 // (0x8059d80), which selects the first of the four text directories it holds
 // -- /english, /japanese, /chinese, /spanish -- and loads that language's csv
-// files from /g3/donddata/translation. A second boot path picks english or
-// spanish by itself. FORCE_CHINESE (2) writes the table's indexes and answers
-// SetLanguage() with chinese, so both paths load chinese whatever the country.
-// SetLanguage() is "push ebp; mov esp,ebp; push edi; push esi; push ebx;
-// sub esp,0x21c" (12 bytes to copy).
+// files from /g3/donddata/translation (and translation_app). FORCE_CHINESE
+// (2) writes the table's indexes, so the boot loads chinese whatever country
+// the cabinet was set up as. The text has to be on the disc first, and the
+// function itself is not touched: answering SetLanguage() with chinese
+// whatever it was asked kept this build off its main screen.
 
 #define DOND_COUNTRY_TABLE 0x08477bc0
 #define DOND_COUNTRY_STRIDE 0x30
@@ -455,20 +457,18 @@ void rtDondInstall(const RtGame *game)
 #define DOND_COUNTRY_LANG 0x0c
 #define DOND_LANG_CHINESE 2
 
-static int (*setLanguageOrig)(int language);
-
-static int setLanguageChinese(int language)
-{
-    (void)language;
-    return setLanguageOrig(DOND_LANG_CHINESE);
-}
-
 static void installLanguage(void)
 {
     // The section the operator wrote it under: the plausible spellings.
     static const char *const sections[] = {"DealOrNoDeal", "Deal or No Deal", "DealOrNoDealDeluxe",
                                            "dealorno",    "DEALORNO",        "DOND",  "dond", NULL};
-    int value = -1;
+    // SetLanguage builds its paths from both roots; the text itself has to be
+    // on the disc, or forcing the index only makes the boot fail.
+    static const char *const data[] = {"g3/donddata/translation/chinese/chinese.csv",
+                                       "g3/donddata/translation/chinese",
+                                       "g3/donddata/translation_app/chinese/chinese.csv",
+                                       "g3/donddata/translation_app/chinese", NULL};
+    int value = -1, present = 0;
 
     for (const char *const *section = sections; *section; section++)
     {
@@ -478,14 +478,32 @@ static void installLanguage(void)
     }
     if (value <= 0)
         return;
+    for (const char *const *path = data; *path; path++)
+    {
+        char local[PATH_MAX];
+        int n = snprintf(local, sizeof(local), "%s/%s", rtGameDir(), *path);
+        if (n > 0 && n < (int)sizeof(local) && access(local, F_OK) == 0)
+        {
+            present = 1;
+            printf("[DOND] chinese data %s\n", *path);
+            break;
+        }
+    }
+    if (!present)
+    {
+        printf("[DOND] FORCE_CHINESE ignored: no chinese text under g3/donddata/translation\n");
+        fflush(stdout);
+        return;
+    }
+    // Only the country table: the boot reads the saved country's record and
+    // hands its index (+0x0c) to SetLanguage, so chinese is loaded however
+    // the cabinet was set up. SetLanguage itself is left alone -- answering
+    // it with chinese whatever it was asked broke the boot here.
     for (int record = 0; record < DOND_COUNTRY_COUNT; record++)
         *(volatile uint32_t *)(uintptr_t)(DOND_COUNTRY_TABLE + record * DOND_COUNTRY_STRIDE + DOND_COUNTRY_LANG) =
             DOND_LANG_CHINESE;
-    setLanguageOrig = rtTrampoline("SetLanguage", 12);
-    if (setLanguageOrig)
-        rtDetour("SetLanguage", (void *)setLanguageChinese);
-    else
-        log_warn("Raw Thrills: SetLanguage not found, the country table alone selects the language");
+    printf("[DOND] country table set to chinese (FORCE_CHINESE)\n");
+    fflush(stdout);
     log_info("Raw Thrills: Deal or No Deal Deluxe language forced to chinese (FORCE_CHINESE).");
 }
 
