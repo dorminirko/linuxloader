@@ -27,6 +27,10 @@ FILE *configFile = NULL;
 #define PATH_MAX 4096
 #endif
 
+// The ini initConfig actually read: configIniFlag() re-reads it for the
+// per-game switches the game descriptors ask for (rtGames.c).
+static char loadedIniPath[PATH_MAX];
+
 const char *LindbergColourStrings[] = {"Lindbergh Yellow", "Lindbergh Red", "Lindbergh Blue", "Lindbergh Silver", "Lindbergh RedEX"};
 
 const char *GameRegionStrings[] = {"Japan", "US", "Export"};
@@ -626,6 +630,8 @@ int initConfig(const char *configFilePath)
 #endif
     }
     filePath[PATH_MAX - 1] = '\0';
+    strncpy(loadedIniPath, filePath, PATH_MAX - 1);
+    loadedIniPath[PATH_MAX - 1] = '\0';
     IniConfig *ini = iniLoad(filePath);
 
     if (ini == NULL)
@@ -648,4 +654,49 @@ int initConfig(const char *configFilePath)
 EmulatorConfig *getConfig()
 {
     return &config;
+}
+
+// One integer from the loader's ini, read on demand: a game's descriptor
+// (rtGames.c) uses it for switches that are not part of EmulatorConfig, so
+// that adding a game never has to touch the parser. Missing file or key:
+// the fallback.
+// Prints what the loader actually read, for a game that needs an ini switch
+// and does not see it: the path, the sections, and the asked key.
+void configDumpIni(const char *section, const char *key)
+{
+    const char *path = loadedIniPath[0] ? loadedIniPath : CONFIG_PATH;
+    IniConfig *ini;
+
+    printf("[ini] path: %s\n", path);
+    ini = iniLoad(path);
+    if (ini == NULL)
+    {
+        printf("[ini] cannot open or parse that path\n");
+        fflush(stdout);
+        return;
+    }
+
+    printf("[ini] sections:");
+    for (int i = 0; i < ini->numSections && i < 40; i++)
+        printf(" [%s]", ini->sections[i].name);
+    printf("\n[ini] [%s] %s = %s\n", section, key, iniGetValue(ini, section, key) ? iniGetValue(ini, section, key) : "(absent)");
+    fflush(stdout);
+    iniFree(ini);
+}
+
+int configIniFlag(const char *section, const char *key, int fallback)
+{
+    const char *path = loadedIniPath[0] ? loadedIniPath : CONFIG_PATH;
+    int value = fallback;
+
+    IniConfig *ini = iniLoad(path);
+    if (ini == NULL)
+        return fallback;
+
+    const char *text = iniGetValue(ini, section, key);
+    if (text != NULL)
+        value = atoi(text);
+
+    iniFree(ini);
+    return value;
 }

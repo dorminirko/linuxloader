@@ -467,6 +467,9 @@ extern "C" {
 int initConfig(const char *configFilePath);
 void setDefaultValues(EmulatorConfig *cfg);
 EmulatorConfig *getConfig();
+// One integer from the ini read by initConfig, for per-game switches (rtGames.c).
+int configIniFlag(const char *section, const char *key, int fallback);
+void configDumpIni(const char *section, const char *key);
 char *getGameName();
 char *getDvpName();
 char *getGameId();
