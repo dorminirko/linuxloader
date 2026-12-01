@@ -1,5 +1,6 @@
 #include <SDL3/SDL_gamepad.h>
 #include <stdint.h>
+#include <string.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -7,7 +8,9 @@
 #include <sys/mman.h>
 #endif
 #include "rtGame.h"
+#include "rawthrills.h"
 #include "../config/config.h"
+#include "../log/log.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "cruisnblast/cbImports.h"
 #include "galagaassault/gaImports.h"
@@ -606,6 +609,36 @@ static const RtStub t4Stubs[] = {{"TracerGuard", 1}, {"DiagCheckAllFiles", 0}, {
 
 static const RtPathAlias t4RootAliases[] = {{"/T4User", "T4User"}, {NULL, NULL}};
 
+// The game's language is not a menu setting: each country code carries one.
+// Its country table at 0x085a2628 holds 0x30-byte entries, the second word
+// the language index into the table at 0x085a2600 (/english, /japanese,
+// /chinese with their .csv), the sixth word the region string ("US", "CHN"),
+// and it walks the table by the region's index (0..5). The release build is
+// the US one: its banner reads "01.25.00.US", the diag menus only reload the
+// build's own country, and the Chinese strings (chinese.csv is in the file)
+// are never selected. FORCE_CHINESE rewrites the US entry's index to China's
+// (2): still the US cabinet, its servers and its checks, the Chinese text.
+#define T4_COUNTRY_TABLE 0x085a2628u
+#define T4_COUNTRY_STRIDE 0x30u
+#define T4_COUNTRY_LANG 0x04u
+#define T4_COUNTRY_US 0u
+#define T4_LANG_CHINESE 2u
+
+static void t4Install(const struct RtGame *game)
+{
+    (void)game;
+
+    if (configIniFlag("Terminator", "FORCE_CHINESE", 0) <= 0)
+        return;
+
+    volatile uint32_t *lang = (volatile uint32_t *)(uintptr_t)(T4_COUNTRY_TABLE + T4_COUNTRY_US * T4_COUNTRY_STRIDE + T4_COUNTRY_LANG);
+    uint32_t before = *lang;
+
+    *lang = T4_LANG_CHINESE;
+    log_info("Terminator Salvation: country table language %u -> %u (FORCE_CHINESE).",
+             (unsigned)before, (unsigned)T4_LANG_CHINESE);
+}
+
 // ---------------------------------------------------------------------------
 // Big Buck World (g3 engine), v1.20: built like Terminator Salvation, with
 // its HASP library's trace strings naming the API functions. Its recorded
@@ -1190,6 +1223,11 @@ static const RtIoInput ppIoInputs[] = {
 // their first 16 bytes as Terminator Salvation's.
 
 static const RtSymbol aaSymbols[] = {
+    // The config database's getter, read for "languages"/"language" at
+    // 0x80ef548 (see aaInstall), and the boot's language step.
+    {"ConfigGet", 0x0818a7a0},
+    {"CountryCode", 0x08163fa0},
+    {"LocalizationInit", 0x080ef530},
     // SDL 1.2 entry points match Big Buck HD 8.40 with addresses masked.
     {"SDL_WasInit", 0x081d1ea0},
     {"SDL_Quit", 0x081d1f90},
@@ -1286,6 +1324,112 @@ static const RtIoInput aaIoInputs[] = {
     {RT_IO_COIN, 1, AA_IO_COIN1, 0},
     {RT_IO_END, 0, 0, 0},
 };
+
+// Its language is a setting in the game's own config database, not a menu
+// item: GetConfig("languages", "language") hands back an entry whose value
+// (at +0x48) indexes the names at 0x0873c530 -- english, spanish, chinese,
+// japanese -- which localizationInitLanguages() then turns into the text
+// callbacks (and the prod/translation/<language> files). The shipped value
+// is 0. FORCE_CHINESE rewrites that value to 2 as the game reads it, so the
+// localization initialises as Chinese with everything else untouched.
+#define AA_CONFIG_GET 0x0818a7a0
+#define AA_CONFIG_VALUE 0x48
+#define AA_LANG_CHINESE 2
+// localizationInitLanguages(): the boot's language step (called at 0x80e36c3,
+// which logs "localizationInitLanguages() FAILED! Defaulting to English." on
+// a negative return). Its settings record per profile, at 0x8dbcfa0, holds
+// eight 0x40-byte language names from +0x88 on, one per text system.
+#define AA_LOC_INIT 0x080ef530
+#define AA_SETTINGS 0x08dbcfa0
+#define AA_SETTINGS_STRIDE 0x6bcu
+#define AA_SETTINGS_SLOTS 0x88u
+#define AA_SLOT_STRIDE 0x40u
+#define AA_PROFILE (*(volatile int32_t *)(uintptr_t)0x08929cd0)
+#define AA_CHANGE_FLAG (*(volatile uint32_t *)(uintptr_t)0x08bb6b04)
+
+static int aaForceChinese;
+static void *aaConfigGetOrig;
+static void *aaCountryOrig;
+static void *aaLocInitOrig;
+
+static uint8_t *aaSettings(void)
+{
+    int32_t profile = AA_PROFILE;
+
+    if (profile < 0 || profile > 8)
+        profile = 0;
+    return (uint8_t *)(uintptr_t)(AA_SETTINGS + AA_SETTINGS_STRIDE * (uint32_t)profile);
+}
+
+// The database getter returns the value itself (an index), read for
+// "languages"/"language" and compared against 4 right away at 0x80ef563.
+static int aaConfigGet(const char *section, const char *key)
+{
+    int value = ((int (*)(const char *, const char *))aaConfigGetOrig)(section, key);
+
+    if (aaForceChinese && section && key && !strcmp(section, "languages") && !strcmp(key, "language"))
+        return AA_LANG_CHINESE;
+    return value;
+}
+
+// LocalizationInit reads the cabinet's country code with this getter, one
+// byte of the dongle's decrypted settings (0x893c60c), and looks the locales
+// directory up by it. China is 5: prod/locales/china.txt, whose
+// language[0].string = chinese selects translation/chinese, and with it the
+// fonts and encodings the engine picks for the language.
+static int aaCountryCode(void)
+{
+    return 5;
+}
+
+static int aaLocInit(void)
+{
+    return ((int (*)(void))aaLocInitOrig)();
+}
+
+// The engine resolves the text directory itself once the country code is
+// China; nothing to rewrite here.
+void rtLocalizePath(char *path, size_t size)
+{
+    (void)path;
+    (void)size;
+}
+
+static void aaInstall(const struct RtGame *game)
+{
+    (void)game;
+
+    // The section the operator wrote it under: accept the plausible spellings
+    // rather than fail on a capital or a space.
+    static const char *const sections[] = {"Aliens", "aliens", "ALIENS", "AA", "aa",
+                                           "Aliens Armageddon", "AliensArmageddon", "Armageddon", NULL};
+    int value = -1;
+
+    for (const char *const *section = sections; *section; section++)
+    {
+        value = configIniFlag(*section, "FORCE_CHINESE", -1);
+        if (value >= 0)
+            break;
+    }
+    aaForceChinese = value > 0;
+    if (!aaForceChinese)
+        return;
+
+    // The dongle's decrypted settings carry the country code in its first
+    // byte; setting it here covers any path that reads the byte directly.
+    *(volatile uint8_t *)(uintptr_t)0x0893c60c = 5;
+
+    aaCountryOrig = rtTrampoline("CountryCode", 4);
+    aaConfigGetOrig = rtTrampoline("ConfigGet", 6);
+    aaLocInitOrig = rtTrampoline("LocalizationInit", 6);
+
+    if (aaCountryOrig)
+        rtDetour("CountryCode", (void *)aaCountryCode);
+    if (aaConfigGetOrig)
+        rtDetour("ConfigGet", (void *)aaConfigGet);
+    if (aaLocInitOrig)
+        rtDetour("LocalizationInit", (void *)aaLocInit);
+}
 
 // ---------------------------------------------------------------------------
 // Angry Birds Arcade (g6 engine), a ticket redemption game on a portrait
@@ -2163,6 +2307,7 @@ static const RtGame rtGames[] = {
         .irGunSlots = 0x08945ca4,
         .irGunSlotStride = 0xdc,
         .irGunButtonSlot = 0x58,
+        .install = aaInstall,
     },
     {
         .crc32 = ANGRY_BIRDS_RT,
@@ -2444,6 +2589,7 @@ static const RtGame rtGames[] = {
         .gunButtonSymbol = "GunButton",
         .gunButtonPresses = {[3] = BUTTON_3},
         .gunButtonReleases = {[4] = BUTTON_3},
+        .install = t4Install,
     },
     {
         .crc32 = BIG_BUCK_WORLD_RT,

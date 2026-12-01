@@ -30,6 +30,9 @@ int rtInit(void);
 // or buf.
 const char *rtRedirectPath(const char *path, char *buf, size_t size);
 const char *rtRedirectCommand(const char *command, char *buf, size_t size);
+// Resolve a translation directory the game is made to use (rtGames.c, the
+// per-game language switch); a no-op with no switch.
+void rtLocalizePath(char *path, size_t size);
 
 // Helpers shared by the rawthrills modules.
 // The monotonic clock and a sleep, for the per-game modules (ms).

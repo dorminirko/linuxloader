@@ -160,7 +160,7 @@ static const char *procMeminfo(char *buf, size_t size)
 }
 #endif
 
-const char *rtRedirectPath(const char *path, char *buf, size_t size)
+static const char *rtRedirectPathRaw(const char *path, char *buf, size_t size)
 {
     const RtGame *g = rtCurrentGame();
     size_t rootLen;
@@ -223,6 +223,27 @@ const char *rtRedirectPath(const char *path, char *buf, size_t size)
     // The game installs a USB automount rule at startup.
     if (!strncmp(path, "/etc/udev", 9))
         return join(buf, size, udevDir, path + 9);
+    return path;
+}
+
+// The game's own files, with the language directory the localizer asks for
+// (see rtLocalizePath): a path that mapped nowhere still gets a buffer.
+const char *rtRedirectPath(const char *path, char *buf, size_t size)
+{
+    const char *mapped = rtRedirectPathRaw(path, buf, size);
+
+    if (mapped != path)
+    {
+        rtLocalizePath(buf, size);
+        return buf;
+    }
+    if (path && strlen(path) + 1 <= size)
+    {
+        memcpy(buf, path, strlen(path) + 1);
+        rtLocalizePath(buf, size);
+        if (buf[0] && strcmp(buf, path))
+            return buf;
+    }
     return path;
 }
 
