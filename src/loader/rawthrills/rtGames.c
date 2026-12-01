@@ -218,8 +218,6 @@ enum
 
 static const RtMap cbExtraMaps[] = {
     {'1', CB_START0},
-    {KEY_F3, CB_COIN0},
-    {KEY_F4, CB_COIN1},
     {'v', CB_VIEW},
     {'m', CB_TUNES},
     {KEY_F1, CB_DIAG},
