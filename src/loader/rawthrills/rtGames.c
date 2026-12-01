@@ -429,6 +429,20 @@ static const RtSymbol twdSymbols[] = {
     {"SDL_GetWMInfo", 0x081f9370},
     // The g5 engine's command line parser (gCLArgs: 1360x768 by default).
     {"ParseCommandLineArgs", 0x0807d8c0},
+    // Boot-time check of the whole data tree: it walks efilemaps and hashes
+    // every .g5/.g6 file against its stored sha1 (its audit record is
+    // "FILETEST_AUD" at 0x88c03cc, its warning "File Test - incorrect number
+    // of bytes read for sha1!" at 0x88b774c), then returns the count of bad
+    // files.  Its one caller (0x80e6199) only prints "FileTest Reported %d
+    // errd files at startup!" when it is above zero, and there is no key to
+    // skip it: stubbed to 0, the check never runs.
+    {"DiagCheckAllFiles", 0x081a7e30},
+    {NULL, 0},
+};
+
+// The Walking Dead: the boot file check answered "no bad files".
+static const RtStub twdStubs[] = {
+    {"DiagCheckAllFiles", 0},
     {NULL, 0},
 };
 
@@ -2348,6 +2362,7 @@ static const RtGame rtGames[] = {
         .gameImports = twdGameImports,
         .gameImportCount = sizeof(twdGameImports) / sizeof(twdGameImports[0]),
         .symbols = twdSymbols,
+        .stubs = twdStubs,
         // Heap pointers of the cabinet's run left in the dump: Bullet's
         // profile clock data (its start time, a struct timeval).
         .staleHeapPointers = twdStaleHeapPointers,
