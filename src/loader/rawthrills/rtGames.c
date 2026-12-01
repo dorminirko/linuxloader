@@ -223,10 +223,6 @@ static const RtMap cbExtraMaps[] = {
     {KEY_F1, CB_DIAG},
     {KEY_F2, CB_SERVICE},
     // The volume buttons, which also move in the menus, as the cabinet's.
-    {KEY_UP, CB_MENU_UP},
-    {KEY_UP, CB_VOL_UP},
-    {KEY_DOWN, CB_MENU_DOWN},
-    {KEY_DOWN, CB_VOL_DOWN},
     {KEY_RETURN, CB_MENU_SELECT},
     {KEY_BACKSPACE, CB_MENU_CANCEL},
     {KEY_KP0 + 0, CB_NUMPAD0 + 0}, {KEY_KP0 + 1, CB_NUMPAD0 + 1}, {KEY_KP0 + 2, CB_NUMPAD0 + 2},
