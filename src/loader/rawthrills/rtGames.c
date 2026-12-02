@@ -628,6 +628,10 @@ static void t4Install(const struct RtGame *game)
 {
     (void)game;
 
+    // Its cabinet is 4:3, but this runs on a 16:9 screen: filling it means
+    // stretching the picture (no bars, nothing cut off); FILL_SCREEN = 0
+    // keeps its shape, letterboxed.
+    rtFrameKeepAspect = configIniFlag("Terminator", "FILL_SCREEN", 1) > 0 ? 0 : 1;
     if (configIniFlag("Terminator", "FORCE_CHINESE", 0) <= 0)
         return;
 
@@ -1422,7 +1426,7 @@ static int aaLocInit(void)
 }
 
 // The engine resolves the text directory itself once the country code is
-// China; nothing to rewrite here.
+// China (see aaInstall); nothing to rewrite here.
 void rtLocalizePath(char *path, size_t size)
 {
     (void)path;
@@ -2623,6 +2627,11 @@ static const RtGame rtGames[] = {
         .gunButtonSymbol = "GunButton",
         .gunButtonPresses = {[3] = BUTTON_3},
         .gunButtonReleases = {[4] = BUTTON_3},
+        // Terminator Salvation's cabinet is 4:3 (its guns aim in 800x600),
+        // and so is the picture: without this the game's frame was set to the
+        // screen's 1920x1080 and drawn wider (a stretched picture on a 16:9
+        // display), and the light gun border sat on the screen's edge.
+        .frameAspect = {4, 3},
         .install = t4Install,
     },
     {
