@@ -295,6 +295,10 @@ typedef struct RtGame
     uint32_t irGunSlots;
     uint32_t irGunSlotStride;
     uint32_t irGunButtonSlot;
+    // The cabinet has no start switch of its own: the game starts a player
+    // from the light gun's trigger, so the desktop start keys ride on that
+    // button (Ghostbusters Arcade).
+    int gunStartIsTrigger;
     // Games reading the RIO board through its API (RIO_SW_State/RIO_SW_Count)
     // instead of the g5 engine: evdev input by switch number (RtIoInput.io).
     const RtIoInput *rioSwitches;
