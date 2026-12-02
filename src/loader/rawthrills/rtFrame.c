@@ -555,6 +555,13 @@ static int (*windowOpenOrig)(int width, int height, int fullscreen);
 // KEEP_ASPECT_RATIO 0 stretches it: NULL then, and for the other games.
 static const uint8_t *g3Aspect;
 
+int rtFrameKeepAspect = -1;
+
+static int keepAspect(void)
+{
+    return rtFrameKeepAspect >= 0 ? rtFrameKeepAspect : getConfig()->keepAspectRatio;
+}
+
 // The mode is the screen's size, or the game's shape at the screen's height.
 static int setMode(int mode)
 {
@@ -597,7 +604,7 @@ static void installG3Video(const RtGame *game)
 {
     videoGame = game;
     // It follows its window: its viewports keep its shape (frameScale.h).
-    if (game->frameAspect[0] && getConfig()->keepAspectRatio)
+    if (game->frameAspect[0] && keepAspect())
     {
         g3Aspect = game->frameAspect;
         frameScaleSetAspect(g3Aspect[0], g3Aspect[1]);
