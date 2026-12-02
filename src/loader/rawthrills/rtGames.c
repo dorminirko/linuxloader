@@ -23,6 +23,11 @@
 #include "spaceinvadersfrenzy/sifSymbols.h"
 #include "worldslargestpacman/wlpImports.h"
 
+// rtFrame.c's override of [Display] KEEP_ASPECT_RATIO (a game whose cabinet is
+// 4:3 drawing on a 16:9 screen). Declared here as well, so that a tree whose
+// rawthrills.h predates it still builds.
+extern int rtFrameKeepAspect;
+
 // SDL 1.2 key codes (engine input ids of the keyboard).
 enum
 {
