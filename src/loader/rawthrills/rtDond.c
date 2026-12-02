@@ -27,20 +27,13 @@
 #ifndef _WIN32
 #include <dlfcn.h>
 #endif
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <sys/mman.h>
-#endif
 #include <glad/gl.h>
 #include <SDL3/SDL_gamepad.h>
-#include <limits.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "rawthrills.h"
 #include "rtGame.h"
@@ -429,132 +422,12 @@ static int dongleWriteWheel(int type)
     return 0;
 }
 
-static void installLanguage(void);
-
 void rtDondInstall(const RtGame *game)
 {
+    (void)game;
     wheelType = rtSymbol("DongleWheelType");
     if (wheelType && (rtDetour("DongleCheck", dongleCheck) != 0 || rtDetour("DongleWriteWheel", dongleWriteWheel) != 0))
         log_warn("Raw Thrills: Deal or No Deal Deluxe's dongle not installed");
-    if (game && game->crc32 == DEAL_OR_NO_DEAL_DELUXE_RT)
-        installLanguage();
-}
-
-// ---------------------------------------------------------------------------
-// Deluxe's language, the same way as Terminator Salvation's: a country table
-// holds it, and the text comes from the directory that index names.
-//
-// The table is twelve 0x30-byte records (USA, Australia, Canada, UK, Japan,
-// China, then their dev builds), each with its name at +0x08, the index at
-// +0x0c, and the cabinet's servers and certificate paths after it. The boot
-// reads the saved country's record (+0x0c) and hands it to SetLanguage()
-// (0x8059d80), which selects the first of the four text directories it holds
-// -- /english, /japanese, /chinese, /spanish -- and loads that language's csv
-// files from /g3/donddata/translation (and translation_app). FORCE_CHINESE
-// (2) writes the table's indexes, so the boot loads chinese whatever country
-// the cabinet was set up as. The text has to be on the disc first, and the
-// function itself is not touched: answering SetLanguage() with chinese
-// whatever it was asked kept this build off its main screen.
-
-#define DOND_COUNTRY_TABLE 0x08477bc0
-#define DOND_COUNTRY_STRIDE 0x30
-#define DOND_COUNTRY_COUNT 12
-#define DOND_COUNTRY_LANG 0x0c
-#define DOND_LANG_CHINESE 2
-
-// The boot selects the language twice more after the country table: both
-// 0x80d2dc0 and 0x81189f8 read the country and then push 3 (spanish) or 0
-// (english) for SetLanguage, overriding the table. Their two arguments are
-// plain "mov dword [esp], imm" (C7 04 24 xx xx xx xx), so while FORCE_CHINESE
-// is on the constants become chinese: every reload asks for it, and the
-// function itself stays untouched (detouring it kept this build off its
-// main screen).
-static const uint32_t dondLanguageArgs[] = {0x080d2dbc, 0x080d2dd3, 0x081189f4, 0x08118a0b};
-#define DOND_LANG_IMM_CHINESE 2u
-
-static void patchLanguageArgs(void)
-{
-    for (size_t i = 0; i < sizeof(dondLanguageArgs) / sizeof(dondLanguageArgs[0]); i++)
-    {
-        uint32_t a = dondLanguageArgs[i];
-        uintptr_t page = a & ~(uintptr_t)0xfff;
-        const uint8_t *op = (const uint8_t *)(uintptr_t)(a - 3);
-        if (op[0] != 0xc7 || op[1] != 0x04 || op[2] != 0x24)
-        {
-            printf("[DOND] language argument at %#x not as expected (%02x %02x %02x)\n", a, op[0], op[1], op[2]);
-            continue;
-        }
-#ifdef _WIN32
-        DWORD old;
-        if (!VirtualProtect((void *)page, (a + 4 - page + 0xfff) & ~(uintptr_t)0xfff, PAGE_EXECUTE_READWRITE, &old))
-        {
-            printf("[DOND] cannot patch language argument at %#x\n", a);
-            continue;
-        }
-#else
-        if (mprotect((void *)page, (a + 4 - page + 0xfff) & ~(uintptr_t)0xfff, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
-        {
-            printf("[DOND] cannot patch language argument at %#x\n", a);
-            continue;
-        }
-#endif
-        *(volatile uint32_t *)(uintptr_t)a = DOND_LANG_IMM_CHINESE;
-    }
-    printf("[DOND] language arguments set to chinese\n");
-    fflush(stdout);
-}
-
-static void installLanguage(void)
-{
-    // The section the operator wrote it under: the plausible spellings.
-    static const char *const sections[] = {"DealOrNoDeal", "Deal or No Deal", "DealOrNoDealDeluxe",
-                                           "dealorno",    "DEALORNO",        "DOND",  "dond", NULL};
-    // SetLanguage builds its paths from both roots; the text itself has to be
-    // on the disc, or forcing the index only makes the boot fail. The disc
-    // layout is <game dir>/donddata/translation/chinese.csv (this build's root
-    // is /g3), so ask the loader's own redirect for the path the game would
-    // open rather than guess at the directory names.
-    static const char *const data[] = {"/g3/donddata/translation/chinese.csv",
-                                       "/g3/donddata/translation_app/chinese.csv",
-                                       "/g3/donddata/translation/chinese/chinese.csv", NULL};
-    int value = -1, present = 0;
-
-    for (const char *const *section = sections; *section; section++)
-    {
-        value = configIniFlag(*section, "FORCE_CHINESE", -1);
-        if (value >= 0)
-            break;
-    }
-    if (value <= 0)
-        return;
-    for (const char *const *path = data; *path; path++)
-    {
-        char local[PATH_MAX];
-        const char *local2 = rtRedirectPath(*path, local, sizeof(local));
-        if (local2 && access(local2, F_OK) == 0)
-        {
-            present = 1;
-            printf("[DOND] chinese data %s -> %s\n", *path, local2);
-            break;
-        }
-    }
-    if (!present)
-    {
-        printf("[DOND] FORCE_CHINESE ignored: no chinese.csv under %s/donddata/translation\n", rtGameDir());
-        fflush(stdout);
-        return;
-    }
-    // Only the country table: the boot reads the saved country's record and
-    // hands its index (+0x0c) to SetLanguage, so chinese is loaded however
-    // the cabinet was set up. SetLanguage itself is left alone -- answering
-    // it with chinese whatever it was asked broke the boot here.
-    for (int record = 0; record < DOND_COUNTRY_COUNT; record++)
-        *(volatile uint32_t *)(uintptr_t)(DOND_COUNTRY_TABLE + record * DOND_COUNTRY_STRIDE + DOND_COUNTRY_LANG) =
-            DOND_LANG_CHINESE;
-    printf("[DOND] country table set to chinese (FORCE_CHINESE)\n");
-    patchLanguageArgs();
-    fflush(stdout);
-    log_info("Raw Thrills: Deal or No Deal Deluxe language forced to chinese (FORCE_CHINESE).");
 }
 
 void *rtDondOverride(const char *name)
