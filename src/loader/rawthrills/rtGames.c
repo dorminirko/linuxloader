@@ -1337,6 +1337,28 @@ static const RtIoInput aaIoInputs[] = {
     {RT_IO_END, 0, 0, 0},
 };
 
+// Ghostbusters' cabinet reads its switches through the very slots Aliens
+// Armageddon uses (the switch test's 0x177 table is only the board's own
+// numbering: injecting there reaches no input slot and every key is lost).
+// Its two coin mechs, though, sit the other way round: player 1's coin is
+// 0x14d and player 2's is 0x14c, so the AA table credits them swapped and
+// F3 pays player 2. Same table, coins crossed; the start keys are not a
+// switch here at all (see gunStartIsTrigger).
+static const RtIoInput gbIoInputs[] = {
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_1},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_1},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, AA_IO_DIAG, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_VOL_UP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_VOL_DOWN, BUTTON_DOWN},
+    {RT_IO_COIN, 0, AA_IO_COIN1, 0},
+    {RT_IO_COIN, 1, AA_IO_COIN0, 0},
+    {RT_IO_END, 0, 0, 0},
+};
+
 // Its language is a setting in the game's own config database, not a menu
 // item: GetConfig("languages", "language") hands back an entry whose value
 // (at +0x48) indexes the names at 0x0873c530 -- english, spanish, chinese,
@@ -2498,10 +2520,11 @@ static const RtGame rtGames[] = {
         .parseArgsPrologue = 6,
         .videoModeSymbol = "SDL_SetVideoMode",
         .videoModePrologue = 6,
-        // Cabinet switches use the same I/O slots as Aliens Armageddon.
+        // Cabinet switches use the same I/O slots as Aliens Armageddon, its
+        // coin mechs crossed (see gbIoInputs).
         .ioLoopSymbol = "io_rio_loop",
         .ioLoopPrologue = 6,
-        .ioInputs = aaIoInputs,
+        .ioInputs = gbIoInputs,
         .ioDesktop = 1,
         .irGunActiveSymbol = "IrGunActive",
         .irGunRawSymbols = {"IrGunRaw", "IrGunRawFiltered"},
@@ -2514,6 +2537,8 @@ static const RtGame rtGames[] = {
         .irAbsGunInvertY = 1,
         .irGunSlotStride = 0xec,
         .irGunButtonSlot = 0x68,
+        // No start switch on the cabinet: the trigger starts a player.
+        .gunStartIsTrigger = 1,
     },
     {
         .crc32 = WALKING_DEAD_RT,
