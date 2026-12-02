@@ -326,6 +326,51 @@ static void mouse(int button, int state, int x, int y)
 // too, so 1/i, 2/o, 5/u, 6 and p work on both layouts.
 #define HELD(k) ((GetAsyncKeyState(k) & 0x8000) != 0)
 
+// The board's switches on the desktop, the same keys the loader gives its
+// other games: F1 test, F2 service, F3 coin 1, F4 coin 2, 1 and 2 the start
+// buttons (this cabinet's gun games have start buttons of their own, so the
+// keys of the plain JAMMA games did not reach them until they were polled
+// here too). The keys are the loader's, not the game's: the game only sees
+// the board's switch ids. Override them in the ini, by virtual-key code
+// (VK_F1 0x70, VK_F2 0x71, VK_F3 0x72, VK_F4 0x73, '0'..'9' 0x30..0x39,
+// 'A'..'Z' 0x41..0x5a, VK_UP 0x26, VK_DOWN 0x28, VK_ESCAPE 0x1b, VK_RETURN 0x0d):
+//   [Terminator]
+//   KEY_START1 = 0x31   ; 1
+//   KEY_START2 = 0x32   ; 2
+//   KEY_SERVICE = 0x71  ; F2
+//   KEY_TEST = 0x70     ; F1
+//   KEY_COIN1 = 0x72    ; F3
+//   KEY_COIN2 = 0x73    ; F4
+// 0 leaves the loader's key in place.
+static struct
+{
+    int start1, start2, service, test, coin1, coin2;
+    int read;
+} jammaKeys = {'1', '2', VK_F2, VK_F1, VK_F3, VK_F4, 0};
+
+static void readJammaKeys(void)
+{
+    static const char *const sections[] = {"Terminator", "Terminator Salvation", "T4",
+                                           "Jamma",      "jamma",                NULL};
+    static const char *const names[] = {"KEY_START1", "KEY_START2", "KEY_SERVICE",
+                                        "KEY_TEST",   "KEY_COIN1",  "KEY_COIN2"};
+    int *values[] = {&jammaKeys.start1, &jammaKeys.start2, &jammaKeys.service,
+                     &jammaKeys.test,   &jammaKeys.coin1,  &jammaKeys.coin2};
+
+    if (jammaKeys.read)
+        return;
+    jammaKeys.read = 1;
+    for (size_t n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+    {
+        int value = -1;
+
+        for (const char *const *section = sections; *section && value < 0; section++)
+            value = configIniFlag(*section, names[n], -1);
+        if (value > 0)
+            *values[n] = value;
+    }
+}
+
 // Player 1's gun: the pointer in the game window's client area, its buttons.
 // The position is kept while the pointer leaves the window, as glut fires
 // motion only inside it (buttons still work).
@@ -338,7 +383,9 @@ static void pollDesktopPointer(void)
         JVSIO *io = desktopInputState();
         for (int p = 0; p < 2; p++)
         {
-            int mask = BUTTON_1 | BUTTON_2 | BUTTON_3 | BUTTON_START;
+            // Only the gun's buttons: the start, service and test switches
+            // come from the keys above and must survive this.
+            int mask = BUTTON_1 | BUTTON_2 | BUTTON_3;
             desktop.state.inputSwitch[PLAYER_1 + p] &= ~mask;
             desktop.state.inputSwitch[PLAYER_1 + p] |= io->state.inputSwitch[PLAYER_1 + p] & mask;
             desktop.state.analogueChannel[ANALOGUE_1 + 2 * p] = io->state.analogueChannel[ANALOGUE_1 + 2 * p];
@@ -376,19 +423,19 @@ static void pollDesktopPointer(void)
 static void pollDesktopInput(void)
 {
     // The board's switches, from the QWERTY physical keys (the letter
-    // virtual keys are the uppercase ASCII values).
-    if (!jammaGame->jammaGunCount)
-    {
-        desktopSwitch(PLAYER_1, BUTTON_START, HELD('1') || HELD('I') || desktopGamepadButton(SDL_GAMEPAD_BUTTON_START));
-        desktopSwitch(PLAYER_2, BUTTON_START, HELD('2') || HELD('O'));
-    }
-    desktopSwitch(PLAYER_1, BUTTON_SERVICE, HELD('P') || HELD(VK_F1) ||
+    // virtual keys are the uppercase ASCII values), and from jammaKeys.
+    readJammaKeys();
+    desktopSwitch(PLAYER_1, BUTTON_START, HELD(jammaKeys.start1) || HELD('I') ||
+                                              desktopGamepadButton(SDL_GAMEPAD_BUTTON_START));
+    desktopSwitch(PLAYER_2, BUTTON_START, HELD(jammaKeys.start2) || HELD('O'));
+    desktopSwitch(PLAYER_1, BUTTON_SERVICE, HELD('P') || HELD(jammaKeys.service) ||
                                          desktopGamepadButton(SDL_GAMEPAD_BUTTON_LEFT_STICK));
-    desktopSwitch(SYSTEM, BUTTON_TEST, HELD(VK_F2) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+    desktopSwitch(SYSTEM, BUTTON_TEST, HELD(jammaKeys.test) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
     desktopSwitch(PLAYER_1, BUTTON_UP, HELD(VK_UP) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_UP));
     desktopSwitch(PLAYER_1, BUTTON_DOWN, HELD(VK_DOWN) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
-    desktopCoinHeld[0] = HELD('5') || HELD('U') || desktopGamepadButton(SDL_GAMEPAD_BUTTON_BACK);
-    desktopCoinHeld[1] = HELD('6');
+    desktopCoinHeld[0] = HELD('5') || HELD('U') || HELD(jammaKeys.coin1) ||
+                         desktopGamepadButton(SDL_GAMEPAD_BUTTON_BACK);
+    desktopCoinHeld[1] = HELD('6') || HELD(jammaKeys.coin2);
     // A game's own desktop keys (Deal or No Deal's panel): Enter, space, d,
     // n and b.
     (void)gameKey('\r', 0, HELD(VK_RETURN));
