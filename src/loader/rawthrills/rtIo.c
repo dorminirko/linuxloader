@@ -635,11 +635,16 @@ static int irGunButton(int gun, int button)
     static int wasHeld[2][4];
     static unsigned int lastPresses[2][4];
     JVSIO *io = ioFromDesktop ? desktopInputState() : getJVSIO();
+    const RtGame *g = currentGame;
     int held;
 
     if (!irGunActive(gun) || button < 0 || button >= 4 || !bits[button])
         return 0;
     held = (io->state.inputSwitch[PLAYER_1 + gun] & bits[button]) != 0;
+    // Its cabinet reports no start switch: the game starts a player from the
+    // gun's trigger, so the desktop start keys (1, 2) count as that button.
+    if (g->gunStartIsTrigger && button == 0)
+        held |= (io->state.inputSwitch[PLAYER_1 + gun] & BUTTON_START) != 0;
     rtSwitchCount(&count[gun][button], &wasHeld[gun][button], held,
                   rtSwitchTaps(io, PLAYER_1 + gun, bits[button], &lastPresses[gun][button]),
                   irGunButtonInverted(gun, button));
