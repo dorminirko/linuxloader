@@ -19,6 +19,9 @@ include_directories(${PROJECT_SOURCE_DIR}/src/SDL3)
 
 if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(STATUS "Configuring linuxloader64.exe (Windows, x86-64)")
+    # The icon: the 32-bit target compiles src/loader/resources/icon.rc in its
+    # own branch below; the same .rc here so both exes carry the same icon.
+    enable_language(RC)
     file(GLOB LOADER64_SRC
         src/loader/win64/*.c
         src/loader/config/iniParser.c
@@ -33,7 +36,8 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
         src/imgui/imgui_draw.cpp
         src/imgui/imgui_tables.cpp
         src/imgui/imgui_widgets.cpp
-        src/imgui/imgui_impl_opengl3.cpp)
+        src/imgui/imgui_impl_opengl3.cpp
+        src/loader/resources/icon.rc)
     set_property(TARGET linuxloader64 PROPERTY C_STANDARD 11)
     target_compile_definitions(linuxloader64 PRIVATE __USE_MINGW_ANSI_STDIO=1 _WIN32_WINNT=0x0A00 WINVER=0x0A00
         IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS OVERLAY_FONT_PATH=${PROJECT_SOURCE_DIR}/src/fonts/cozette.ttf)
