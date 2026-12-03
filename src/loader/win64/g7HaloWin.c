@@ -388,6 +388,10 @@ static SYSV int zero(void) { return 0; }
 void g7HaloInstall(const G7Game *game)
 {
     (void)game;
+    // The boot pass over every file (0x49ea00, the one drawing
+    // "FileSystem Integrity Test." and waiting for START/DIAG): answered
+    // "no bad files", so neither the scan nor its skip prompt happens.
+    g7Detour(0x49ea00, zero);
     g7Detour(0x6278d0, zero);   // RIO_Connected: 0
     g7Detour(0x6213f0, one);    // RIO2 boards expected (see g7Halo.c)
     *(void **)&inputOrig = g7HookNear(INPUT_UPDATE, 6, inputUpdate);
