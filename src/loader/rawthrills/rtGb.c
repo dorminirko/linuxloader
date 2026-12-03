@@ -1,12 +1,18 @@
 // Ghostbusters Arcade: enable its IR backend, handle an absent shader backup
-// listed in the shipping integrity manifest, and give its memory pools enough
-// room that an operator-adjustment save does not starve the allocator.
+// listed in the shipping integrity manifest, and keep its settings save from
+// dying on two separate faults (a starved pool and a divide by zero).
 
 #include <errno.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 
 #include "rawthrills.h"
 #include "../log/log.h"
@@ -39,32 +45,103 @@ static int rioConnectLog(void)
     return r;
 }
 
-// The engine builds its memory pools from two static tables: block sizes at
-// 0x08a75020 (0x20 .. 0x80000) and how many blocks each pool holds at
-// 0x08a75060. The 512 KB one (0x08a75084) is 1400 blocks, so MMS_Init() mallocs
+// ---------------------------------------------------------------------------
+// Fault 1: the coin rescale divides by a unit that can be zero.
+//
+// The save path at 0x0816879C calls 0x080B3900 with (divisor, unit) where the
+// divisor is the global at 0x08EFB4A0. Inside, after reading "coin0Value":
+//
+//   0x080B3944  mov  edx,ebx            ; ebx = divisor
+//   0x080B3946  cmp  ebx,eax            ; ebx >= value -> keep the value
+//   0x080B394A  jge  0x080B3957
+//   0x080B3951  idiv ebx                ; #DE when ebx is 0 and value > 0
+//
+// and the function does not stop there: it rescales, then calls the settings
+// writer 0x081669A0 for the coin keys. So a zero divisor kills the process in
+// the middle of the save, which is why "change any adjustment, press save"
+// takes the game down instantly.
+//
+// The call site is redirected here. A zero divisor is replaced by 1: the
+// rescale becomes value - value % 1 == value, i.e. the stored credit is left
+// exactly as the operator set it, and the rest of the function (including the
+// write) still runs.
+static int (*coinRoundOrig)(int divisor, int unit);
+
+static int coinRound(int divisor, int unit)
+{
+    if (divisor <= 0)
+    {
+        printf("linuxloader: GB coin rescale divisor is %d, using 1 so the save completes\n", divisor);
+        fflush(stdout);
+        divisor = 1;
+    }
+    return coinRoundOrig ? coinRoundOrig(divisor, unit) : 0;
+}
+
+// Overwrite a 5 byte call (E8 rel32) so it reaches fn instead. Self contained:
+// this file owns the page protection, nothing else in the tree is involved.
+static int gbPatchCall(uintptr_t at, const void *fn)
+{
+    unsigned char *p = (unsigned char *)at;
+    uint32_t rel = (uint32_t)((uintptr_t)fn - (at + 5u));
+
+    if (p[0] != 0xE8)
+    {
+        printf("linuxloader: GB patch site %08X is %02X, not a call, skipped\n", (unsigned)at, p[0]);
+        fflush(stdout);
+        return -1;
+    }
+#ifdef _WIN32
+    {
+        DWORD old;
+
+        if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old))
+            return -1;
+        p[0] = 0xE8;
+        *(uint32_t *)(p + 1) = rel;
+        FlushInstructionCache(GetCurrentProcess(), p, 5);
+        VirtualProtect(p, 5, old, &old);
+    }
+#else
+    if (mprotect((void *)(at & ~(uintptr_t)0xFFF), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
+        return -1;
+    p[0] = 0xE8;
+    *(uint32_t *)(p + 1) = rel;
+    __builtin___clear_cache((char *)p, (char *)p + 5);
+#endif
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Fault 2: the small memory pool classes run out during the same save.
+//
+// The engine builds its pools from two static tables: block sizes at
+// 0x08A75020 (0x20 .. 0x80000) and how many blocks each pool holds at
+// 0x08A75060. The 512 KB one (0x08A75084) is 1400 blocks, so MMS_Init() mallocs
 // 700 MB for it.
 //
 // MMS_Init() creates ceil(count/8192) sub pools per class and never grows them
 // again (its sub pool creator 0x080CFD20 has only two call sites, both inside
 // 0x080D0420), so the table is the entire capacity of each class for the whole
 // run. The load walks its object graph down to the last block of every small
-// class; the operator save then wants a few hundred more 12..296 byte objects
-// and gets NULL from every class. A failed MMS_Alloc walks up the class ladder
-// and ends at the 512 KB pool, which is also empty, so the caller retries
-// forever and the process sits there ("MMS_Alloc: could not find requested 1
-// blocks in pool 524288", "Parent free blocks: 0", "total blocks, free blocks:
-// 1400, 0", 40 lines a second in /pmuser/gamelog.txt).
+// class; the save then wants a few hundred more 12..296 byte objects and gets
+// NULL from every class. A failed MMS_Alloc walks up the class ladder and ends
+// at the 512 KB pool, which is also empty, so the caller retries forever and
+// the process sits there ("MMS_Alloc: could not find requested 1 blocks in
+// pool 524288", "Parent free blocks: 0", 40 lines a second in gamelog.txt).
 //
 // So the pool tables are widened before the game reaches MMS_Init(): the
-// allocator itself is left alone, every allocation the save makes is a real
-// pool block and its free path stays consistent.
+// allocator itself is left alone, every block the save gets is a real pool
+// block and its free path stays consistent.
 #define GB_POOL_512K_COUNT 0x08a75084u
 #define GB_POOL_COUNT_TABLE 0x08a75060u
 #define GB_POOL_512K_SIZE 0x08a75044u
+#define GB_COIN_CALL_SITE 0x0816879cu
+#define GB_COIN_RESCALE 0x080b3900u
 
-// What is left of the probe points rtIo.c drives from its heartbeat. The tables
-// are the fix now, so both are deliberately empty: nothing here touches the
-// game's allocator any more.
+// What is left of the probe points rtIo.c drives from its heartbeat. The
+// tables are the fix now, so both are deliberately empty: nothing here touches
+// the game's allocator any more.
 void rtGbReserve(void)
 {
 }
@@ -154,13 +231,21 @@ static void gbApplyPool(const RtGame *game)
 }
 
 // Called from rtInit() next to the other install hooks, i.e. before the game's
-// main runs MMS_Init(): the tables have to be in place by then. Kept apart
-// from rtGbInstall so it applies even if the game callback is skipped.
+// main runs MMS_Init(): the tables have to be in place by then, and the coin
+// rescale has to be guarded before anything can press save. Kept apart from
+// rtGbInstall so it applies even if the game callback is skipped.
 void rtGbEarly(const RtGame *game)
 {
     printf("[GB-early] Ghostbusters early install (crc32 %08X)\n", (unsigned)game->crc32);
     fflush(stdout);
     gbApplyPool(game);
+
+    coinRoundOrig = (int (*)(int, int))(uintptr_t)GB_COIN_RESCALE;
+    if (coinRoundOrig && gbPatchCall(GB_COIN_CALL_SITE, (const void *)coinRound) == 0)
+        printf("[GB-early] coin rescale call at %08X now guarded\n", (unsigned)GB_COIN_CALL_SITE);
+    else
+        printf("[GB-early] coin rescale call at %08X NOT guarded\n", (unsigned)GB_COIN_CALL_SITE);
+    fflush(stdout);
 }
 
 void rtGbInstall(const RtGame *game)
