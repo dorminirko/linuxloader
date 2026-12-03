@@ -69,10 +69,16 @@ static int (*coinRoundOrig)(int divisor, int unit);
 
 static int coinRound(int divisor, int unit)
 {
+    static int reported;
+
     if (divisor <= 0)
     {
-        printf("linuxloader: GB coin rescale divisor is %d, using 1 so the save completes\n", divisor);
-        fflush(stdout);
+        if (!reported)
+        {
+            reported = 1;
+            printf("linuxloader: GB coin rescale divisor is 0, using 1 so the save completes\n");
+            fflush(stdout);
+        }
         divisor = 1;
     }
     return coinRoundOrig ? coinRoundOrig(divisor, unit) : 0;
@@ -135,7 +141,6 @@ static int gbPatchCall(uintptr_t at, const void *fn)
 // block and its free path stays consistent.
 #define GB_POOL_512K_COUNT 0x08a75084u
 #define GB_POOL_COUNT_TABLE 0x08a75060u
-#define GB_POOL_512K_SIZE 0x08a75044u
 #define GB_COIN_CALL_SITE 0x0816879cu
 #define GB_COIN_RESCALE 0x080b3900u
 
@@ -194,8 +199,6 @@ static void gbApplyPool(const RtGame *game)
     static const char *const sections[] = {"Ghostbusters", "ghostbusters", "GHOSTBUSTERS", "GB", "gb",
                                            "Ghostbusters Arcade", "GhostbustersArcade", NULL};
     volatile uint32_t *count = (volatile uint32_t *)(uintptr_t)GB_POOL_512K_COUNT;
-    uint32_t blockSize = *(volatile uint32_t *)(uintptr_t)GB_POOL_512K_SIZE;
-    uint32_t before = *count;
     int want = -1;
 
     (void)game;
@@ -203,8 +206,6 @@ static void gbApplyPool(const RtGame *game)
     if (want <= 0)
         want = 1400;
     *count = (uint32_t)want;
-    printf("[GB-early] table %08X: block size %u bytes, blocks %u -> %u\n", (unsigned)GB_POOL_512K_COUNT,
-           (unsigned)blockSize, (unsigned)before, (unsigned)*count);
 
     // The block counts of the five small classes (32/64/128/256/512 bytes).
     {
@@ -223,11 +224,8 @@ static void gbApplyPool(const RtGame *game)
             if (grown <= old)
                 continue;
             tbl[i] = grown;
-            printf("[GB-early] small class %u: blocks %u -> %u\n", (unsigned)(32u << i), (unsigned)old,
-                   (unsigned)grown);
         }
     }
-    fflush(stdout);
 }
 
 // Called from rtInit() next to the other install hooks, i.e. before the game's
@@ -236,16 +234,11 @@ static void gbApplyPool(const RtGame *game)
 // rtGbInstall so it applies even if the game callback is skipped.
 void rtGbEarly(const RtGame *game)
 {
-    printf("[GB-early] Ghostbusters early install (crc32 %08X)\n", (unsigned)game->crc32);
-    fflush(stdout);
+    (void)game;
     gbApplyPool(game);
 
     coinRoundOrig = (int (*)(int, int))(uintptr_t)GB_COIN_RESCALE;
-    if (coinRoundOrig && gbPatchCall(GB_COIN_CALL_SITE, (const void *)coinRound) == 0)
-        printf("[GB-early] coin rescale call at %08X now guarded\n", (unsigned)GB_COIN_CALL_SITE);
-    else
-        printf("[GB-early] coin rescale call at %08X NOT guarded\n", (unsigned)GB_COIN_CALL_SITE);
-    fflush(stdout);
+    gbPatchCall(GB_COIN_CALL_SITE, (const void *)coinRound);
 }
 
 void rtGbInstall(const RtGame *game)
