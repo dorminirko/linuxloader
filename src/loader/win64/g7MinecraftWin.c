@@ -15,6 +15,7 @@
 #include <string.h>
 #include <glad/gl.h>
 #include "ll64.h"
+#include "rawControls64.h"
 #include "../rawthrills/g7/g7.h"
 #include "../rawthrills/g7/g7McdBinder.h"
 
@@ -492,6 +493,84 @@ static SRWLOCK queueLock = SRWLOCK_INIT;
 static char queue[MCD_STATIONS][MCD_HAND_MAX][9];
 static int queueLen[MCD_STATIONS], queuePos[MCD_STATIONS];
 // The game's mutexes are the pthread bridge's.
+static SYSV int zero(void) { return 0; }
+
+// The operator menu's language switch (0x4a7e00, called from 0x439c9e): it
+// only decides prod/conf/setup_wizard_cn.txt vs setup_wizard.txt, not the game
+// text, so leaving it at 5 changes nothing on screen.  Kept as upstream expects.
+static SYSV int (*setLanguageOrig)(int index, int save);
+
+static SYSV int forceChinese(int index, int save)
+{
+    (void)index;
+    return setLanguageOrig(5, save);
+}
+
+// The language of the cabinet's text: prod/locales holds one file per region
+// code (ae/at/au/.../cn/cn_dev/cn_export/.../us), each naming its language,
+// and the game turns them into a table of 27 records at 0x1c7b420 (stride
+// 0x8f4, name at +0x84): 0..3 english, 4 japanese, 5 chinese, 6 chinese, the
+// rest english.  The record in use is 0x17e8268, asked for through
+// 0x4a7df0 (7 bytes: movzx eax,[0x17c69c0]; ret) - and that byte is only
+// written by the operator menu, so the boot default stays 0 (english).  The
+// game's own getter is replaced by this one, answering 5 (chinese); LL_LANG=n
+// picks another record.
+static int langRecord = -1; // -1: the cabinet's own choice (english unless the menu set one)
+
+static int langParse(const char *v)
+{
+    if (!v || !*v)
+        return -1;
+    if (!_stricmp(v, "chinese") || !_stricmp(v, "cn"))
+        return 5;
+    if (!_stricmp(v, "japanese") || !_stricmp(v, "jp"))
+        return 4;
+    if (!_stricmp(v, "english") || !_stricmp(v, "us"))
+        return 0;
+    if (!_stricmp(v, "off") || !_stricmp(v, "game"))
+        return -1;
+    return atoi(v);
+}
+
+// The connection wizard: the cabinet's network type decides at boot whether
+// the game pings its server / card reader (the "connection test" screen), and
+// forcing a Chinese record (cn, country 9) counts as a cabinet that must.  The
+// state lives in pmuser/connection.conf - "connWizCompleted" and "localOnly" -
+// so it is rewritten as "wizard done, local network only": that takes the
+// server, DB and card-reader pings out of the boot path, and nothing else.
+// Record field +0x345 is what the game consults to decide whether this cabinet
+// has to run the connection wizard (ConnectionWizardInit registers its screens
+// only when it is non-zero, see 0x4ef600 called at 0x47218d).  The Chinese
+// records carry it set, which is why forcing 5 pops the "connection test"
+// screen while english/japanese never do.  Clearing it on those records gives
+// Chinese text with export-cabinet behaviour, and leaves the other records
+// untouched.
+#define LANG_TABLE   0x1c7b420
+#define LANG_STRIDE  0x8f4
+#define LANG_CONNWIZ 0x345
+
+static void langClearConnWiz(int rec)
+{
+    if (!lxIniInt("Minecraft", "SKIP_CONNECTION_TEST", 1))
+        return;
+    if (rec < 0 || rec > 15)
+        return;
+    *(volatile unsigned char *)(LANG_TABLE + LANG_STRIDE * rec + LANG_CONNWIZ) = 0;
+}
+
+static SYSV int langGet(void)
+{
+    // The record table is filled by the game after our install hook runs, so the
+    // wizard flag has to be cleared again here: langGet is called by the setup
+    // wizard registration pass, before that pass decides whether the connection
+    // screens are needed.
+    langClearConnWiz(5);
+    langClearConnWiz(6);
+    if (langRecord >= 0)
+        return langRecord;
+    return (int)*(volatile uint8_t *)0x17c69c0;
+}
+
 static SYSV int (*gameTrylock)(void *), (*gameUnlock)(void *);
 
 void mcdPresent(int station, const char (*codes)[9], int count)
@@ -606,12 +685,42 @@ static void binderKey(int vk, int down)
             mcdBinderButton(binderKeys[i].in, down, 0);
 }
 
+// Esc or Alt+F4 quits. The loader's own windows see those keys in their window
+// procedure (x11win.c); the game here brings its own (UnityPlayer's) and its
+// messages never reach it, so nothing quit it.  The focus test is only logged
+// now, not used: a cabinet has one window, and a non-foreground check was
+// silently swallowing the key.
+static DWORD WINAPI quitWatch(void *arg)
+{
+    (void)arg;
+    int wasDown = 0;
+    for (;;)
+    {
+        Sleep(50);
+        int esc = (g7KeyDown(VK_ESCAPE) & 0x8000) != 0;
+        int f4 = (g7KeyDown(VK_F4) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000);
+        if (esc || f4)
+        {
+            if (!wasDown)
+            {
+                wasDown = 1;
+                g7Log("quit watch: esc=%d altf4=%d focused=%d\n", esc, f4, lxGameFocused());
+            }
+            g7Log("quit from the keyboard\n");
+            fflush(NULL);
+            ExitProcess(0);
+        }
+        wasDown = 0;
+    }
+    return 0;
+}
+
 static void readKeyboard(void)
 {
     int focused = lxGameFocused();
     for (int vk = 1; vk < 256; vk++)
     {
-        int down = focused && (GetAsyncKeyState(vk) & 0x8000) != 0;
+        int down = focused && (g7KeyDown(vk) & 0x8000) != 0;
         if (down == keyState[vk])
             continue;
         keyState[vk] = (unsigned char)down;
@@ -863,7 +972,7 @@ int mcdPointer(int width, int height, float *x, float *y, int *button)
         return 0;
     *x = fx * (float)width;
     *y = fy * (float)height;
-    *button = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    *button = (g7KeyDown(VK_LBUTTON) & 0x8000) != 0;
     return 1;
 }
 
@@ -1000,6 +1109,27 @@ void g7MinecraftInstall(const G7Game *game)
     mcdBinderSetHand(0, getenv("MCD_CARDS"));
     if (getenv("MCD_AUTOSCAN") && !mcdBinderHand(0, hand, MCD_HAND_MAX))
         mcdBinderSetHand(0, "a30E0000,a0000000,a10f0000,a20r0000,a40Q0000");
+    // "mov %dil,0x17c69c0; movzx %edi,%dil; jmp 0x4ef460" (7 bytes).
+    *(void **)&setLanguageOrig = g7HookNear(0x4a7e00, 7, forceChinese);
+    // [Minecraft] LANGUAGE = chinese | japanese | english | off | <record 0..6>
+    // [Minecraft] FORCE_CHINESE = 1|0  (LANGUAGE wins when both are set)
+    {
+        const char *v = getenv("LL_LANG");
+        if (!v || !*v)
+            v = lxIniValue("Minecraft", "LANGUAGE");
+        // FORCE_CHINESE=0 goes back to english outright: the game keeps the
+        // record it last used in its own settings (the dongle memory image),
+        // so "whatever the cabinet has" would stay chinese.
+        langRecord = (v && *v) ? langParse(v)
+                     : lxIniInt("Minecraft", "FORCE_CHINESE", 1) ? 5 : 0;
+    }
+    langClearConnWiz(5);
+    langClearConnWiz(6);
+    g7Detour(0x4a7df0, (void *)langGet);
+    // The boot pass over every file (0x4a48c0, the one drawing
+    // "FileSystem Integrity Test." and waiting for START/DIAG): answered
+    // "no bad files", so neither the scan nor its skip prompt happens.
+    g7Detour(0x4a48c0, (void *)zero);
     installJoysticks();
     installCabinet();
     installDispenser();
@@ -1015,4 +1145,5 @@ void g7MinecraftInstall(const G7Game *game)
     noInput = getenv("MCD_NO_INPUT") != NULL;
     inputDebug = getenv("MCD_INPUT_DEBUG") != NULL;
     CloseHandle(CreateThread(NULL, 0, poller, NULL, 0, NULL));
+    CloseHandle(CreateThread(NULL, 0, quitWatch, NULL, 0, NULL));
 }

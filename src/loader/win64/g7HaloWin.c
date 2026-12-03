@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ll64.h"
+#include "rawControls64.h"
 #include "../rawthrills/g7/g7.h"
 
 // The cabinets (see g7Halo.c): 4 and 8 seat two players, 3 and 9 four, the
@@ -324,12 +325,12 @@ static SYSV int inputUpdate(int arg)
     {
         int held = binds[i].kind == BIND_PAD
                        ? (padSwitches[binds[i].code / PAD_SWITCHES] >> (binds[i].code % PAD_SWITCHES)) & 1
-                       : focused && (GetAsyncKeyState(binds[i].code) & 0x8000);
+                       : focused && (g7KeyDown(binds[i].code) & 0x8000);
         if (held)
             switches[binds[i].slot].held = 1;
     }
     for (int b = 0; b < 3; b++)
-        if (focused && mouseSlots[b] >= 0 && (GetAsyncKeyState(mouseButtons[b]) & 0x8000) && !padAims[0])
+        if (focused && mouseSlots[b] >= 0 && (g7KeyDown(mouseButtons[b]) & 0x8000) && !padAims[0])
             switches[mouseSlots[b]].held = 1;
     for (int i = 0; i < switchCount; i++)
     {

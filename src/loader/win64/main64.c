@@ -10,6 +10,7 @@
 #include <string.h>
 #include "ll64.h"
 #include "../config/iniParser.h"
+#include "rawControls64.h"
 
 #define RESERVE_START 0x400000
 #define RESERVE_END 0x8000000
@@ -95,7 +96,8 @@ static DWORD WINAPI gameThread(void *arg)
 
 int main(int argc, char **argv)
 {
-    const char *config = NULL, *gameDir = NULL;
+    const char *config = NULL, *gameDir = NULL, *rawControls = NULL;
+    char rawControlsPath[MAX_PATH];
     char winExe[MAX_PATH], *slash;
     HANDLE thread;
 
@@ -111,6 +113,8 @@ int main(int argc, char **argv)
             config = argv[++i];
         else if (!strcmp(argv[i], "-g") && i + 1 < argc)
             gameDir = argv[++i];
+        else if ((!strcmp(argv[i], "-r") || !strcmp(argv[i], "--rawcontrols")) && i + 1 < argc)
+            rawControls = argv[++i];
         else if (argv[i][0] != '-')
             gameDir = argv[i];
     }
@@ -119,11 +123,17 @@ int main(int argc, char **argv)
         *slash = 0;
     if (!gameDir)
     {
-        fprintf(stderr, "usage: linuxloader64.exe [-c settings.ini] -g <game folder>\n");
+        fprintf(stderr, "usage: linuxloader64.exe [-c settings.ini] [-r rawcontrols.ini] -g <game folder>\n");
         return 1;
     }
     if (!_fullpath(lxGameDir, gameDir, sizeof(lxGameDir)))
         snprintf(lxGameDir, sizeof(lxGameDir), "%s", gameDir);
+    // -r is resolved where the loader was started, before the game folder's
+    // chdir: the same rule as -c.
+    if (rawControls && (!_fullpath(rawControlsPath, rawControls, sizeof(rawControlsPath))))
+        snprintf(rawControlsPath, sizeof(rawControlsPath), "%s", rawControls);
+    if (rawControls)
+        rawControls = rawControlsPath;
     if (config)
         ini = iniLoad(config);
     else
@@ -166,6 +176,10 @@ int main(int argc, char **argv)
         snprintf(deps, sizeof(deps), "%s\\ll-deps64", lxGameDir);
         lxAddLibraryPath(deps);
     }
+
+    // The g7 games' desktop keys: -r, else LL_RAWCONTROLS, else rawcontrols.ini
+    // beside the game (the chdir above made that the working directory).
+    g7RawControlsLoad(rawControls);
 
     if (!(lxExe = lxLoadExecutable(winExe)))
         return 1;

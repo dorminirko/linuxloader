@@ -5,6 +5,7 @@
 #include <xinput.h>
 #include <string.h>
 #include "ll64.h"
+#include "rawControls64.h"
 #include "../rawthrills/g7/g7.h"
 
 #define INPUT_UPDATE 0x4fac90
@@ -126,7 +127,7 @@ static SYSV int inputUpdate(int arg)
     for (size_t i = 0; i < INPUTS; i++)
         switches[i].held = 0;
     for (size_t i = 0; focused && i < INPUTS; i++)
-        if (GetAsyncKeyState(inputs[i].vk) & 0x8000)
+        if (g7KeyDown(inputs[i].vk) & 0x8000)
             holdRaw(inputs[i].raw);
     g7PadsPoll(PLAYERS);
     for (int p = 0; p < PLAYERS; p++)
