@@ -520,7 +520,11 @@ void rtTtFrameDraw(int x, int y, int width, int height) __attribute__((weak));
 void rtAbInstall(const RtGame *game) __attribute__((weak));
 void rtAbIoFrame(struct JVSIO *io) __attribute__((weak));
 // Ghostbusters' IR backend and optional shader backup (rtGb.c).
-void rtGbInstall(const RtGame *game) __attribute__((weak));
+void rtGbInstall(const RtGame *game);
+// Runs with the other install hooks in rtInit, before the game's main.
+void rtGbProbe(void);
+void rtGbReserve(void);
+void rtGbEarly(const RtGame *game);
 void rtSifInstall(const RtGame *game) __attribute__((weak));
 void rtWlpInstall(const RtGame *game) __attribute__((weak));
 // The IR gun games' crosshairs (rtCrosshair.c), a frameDraw. Weak: the
