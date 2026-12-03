@@ -551,6 +551,8 @@ int rtInit(void)
     rtFixImports(g);
     if (rtReplaceLib(g) != 0)
         return -1;
+    if (g->crc32 == GHOSTBUSTERS_RT && rtGbEarly)
+        rtGbEarly(g);
     rtInstallDongle(g);
     rtInstallIo(g);
     rtInstallInput(g);
