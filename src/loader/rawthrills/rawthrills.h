@@ -33,6 +33,10 @@ const char *rtRedirectCommand(const char *command, char *buf, size_t size);
 // Resolve a translation directory the game is made to use (rtGames.c, the
 // per-game language switch); a no-op with no switch.
 void rtLocalizePath(char *path, size_t size);
+// Whether a 4:3 game's picture keeps its shape (1, letterboxed) or is
+// stretched to the window (0), for a game whose install knows better than
+// [Display] KEEP_ASPECT_RATIO: -1 follows the ini.
+extern int rtFrameKeepAspect;
 // The desktop pointer's gun axes: -1 the game's own orientation, 0 and 1
 // forced (rtIo.c, set by a game's install from its ini).
 extern int rtGunInvertXAim;
@@ -49,6 +53,9 @@ void *rtSymbol(const char *name);
 uint32_t rtSymbolSize(const char *name);
 int rtDetour(const char *name, void *replacement);
 void rtDetourAddress(uint32_t address, void *replacement);
+// Replace a call instruction (E8) with a call to the loader, keeping its
+// return address: for a hook that has to fall through to the game's function.
+void rtPatchCall(uint32_t address, void *replacement);
 void *rtTrampoline(const char *name, size_t prologueLength);
 int rtFixImports(const RtGame *game);
 void rtClearBss(const RtGame *game);
@@ -109,6 +116,9 @@ void rtInstallStaticSdl(const RtGame *game);
 void *rtStaticSdlTarget(const char *name);
 // Windows: SDL_ShowCursor without sdl12-compat's relative mouse mode.
 int rtSdlShowCursor(int toggle);
+// The one game whose engine decodes its strings as UTF-8 (Aliens Armageddon);
+// the libc bridge uses it to pick UTF-8 over its byte-per-char default.
+int rtUtf8LocaleGame(void);
 
 #ifdef __cplusplus
 }

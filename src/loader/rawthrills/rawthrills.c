@@ -56,6 +56,16 @@ int isRawThrillsGame(void)
     return rtCurrentGame() != NULL;
 }
 
+// Aliens Armageddon's engine pins the locale to UTF-8 (setlocale(LC_ALL,
+// "en_IN.utf8")) and hands its localized subtitles to mbstowcs as UTF-8 bytes,
+// so the libc bridge must decode UTF-8 for it. Every other title keeps the
+// historical byte-per-char bridge.
+int rtUtf8LocaleGame(void)
+{
+    const RtGame *g = rtCurrentGame();
+    return g != NULL && g->crc32 == ALIENS_ARMAGEDDON_RT;
+}
+
 uint32_t rtNowMs(void)
 {
 #ifdef _WIN32
