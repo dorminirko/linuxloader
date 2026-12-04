@@ -30,6 +30,12 @@
 #define MAP_WITH_ORIG(name, func, origPtr)                                                                             \
     SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func), reinterpret_cast<void **>(origPtr))
 
+// From rawthrills.c: 1 for the one game whose engine decodes its localized
+// strings as UTF-8 (Aliens Armageddon), 0 for every other title and for the
+// loaders that do not link the Raw Thrills layer at all. Weak, so those link
+// as a null pointer and keep the historical byte-per-char bridge.
+extern "C" int rtUtf8LocaleGame(void) __attribute__((weak));
+
 // The SDL DLL's audio conversion (bridgeSdlBuildAudioCvt)...
 static int (*realSdlBuildAudioCvt)(void *, int, int, int, int, int, int);
 static int (*realSdlConvertAudio)(void *);
@@ -384,12 +390,16 @@ namespace LibcBridge
 
     void bridgeAbort()
     {
+        fprintf(stderr, "linuxloader: abort() called by ELF (from %p)\n", __builtin_return_address(0));
+        fflush(stderr);
         log_fatal("abort() called by ELF! (from %p)", __builtin_return_address(0));
         ::abort();
     }
 
     void bridgeExit(int status)
     {
+        fprintf(stderr, "linuxloader: exit(%d) called by ELF (from %p)\n", status, __builtin_return_address(0));
+        fflush(stderr);
         log_fatal("exit(%d) called by ELF!", status);
         ::exit(status);
     }
@@ -2529,6 +2539,95 @@ namespace LibcBridge
         return bridgeWcslen(src);
     }
 
+    // The guest is a Linux process pinned to a UTF-8 locale (the game itself does
+    // setlocale(LC_ALL, "en_IN.utf8")), so mbstowcs* must decode UTF-8. Copying one
+    // byte per wide char turned every Chinese character into three Latin-1 code
+    // points: localized subtitles were drawn as "æ…" garbage while text that
+    // arrives already wide (menus) stayed correct. Input that is not valid UTF-8
+    // keeps the old byte-per-char semantics, so plain Latin-1 titles are unchanged.
+    static int utf8DecodeOne(const unsigned char *p, size_t avail, uint32_t *cp)
+    {
+        if (avail == 0)
+            return 0;
+        const unsigned char c = p[0];
+        if (c < 0x80)
+        {
+            *cp = c;
+            return 1;
+        }
+        int need;
+        uint32_t v;
+        if ((c & 0xE0) == 0xC0)
+        {
+            need = 2;
+            v = c & 0x1Fu;
+        }
+        else if ((c & 0xF0) == 0xE0)
+        {
+            need = 3;
+            v = c & 0x0Fu;
+        }
+        else if ((c & 0xF8) == 0xF0)
+        {
+            need = 4;
+            v = c & 0x07u;
+        }
+        else
+            return -1; // stray continuation byte or invalid lead: caller falls back
+        if ((size_t)need > avail)
+            return 0; // truncated tail of a valid sequence
+        for (int i = 1; i < need; i++)
+        {
+            if ((p[i] & 0xC0) != 0x80)
+                return -1;
+            v = (v << 6) | (p[i] & 0x3Fu);
+        }
+        if ((need == 2 && v < 0x80) || (need == 3 && v < 0x800) || (need == 4 && v < 0x10000) || v > 0x10FFFF ||
+            (v >= 0xD800 && v <= 0xDFFF))
+            return -1; // overlong form or surrogate: not UTF-8
+        *cp = v;
+        return need;
+    }
+
+    static int utf8EncodeOne(uint32_t cp, char *out)
+    {
+        if (cp < 0x80)
+        {
+            out[0] = (char)cp;
+            return 1;
+        }
+        if (cp < 0x800)
+        {
+            out[0] = (char)(0xC0 | (cp >> 6));
+            out[1] = (char)(0x80 | (cp & 0x3F));
+            return 2;
+        }
+        if (cp >= 0xD800 && cp <= 0xDFFF)
+            return -1;
+        if (cp < 0x10000)
+        {
+            out[0] = (char)(0xE0 | (cp >> 12));
+            out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[2] = (char)(0x80 | (cp & 0x3F));
+            return 3;
+        }
+        if (cp > 0x10FFFF)
+            return -1;
+        out[0] = (char)(0xF0 | (cp >> 18));
+        out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[3] = (char)(0x80 | (cp & 0x3F));
+        return 4;
+    }
+
+    // Only Aliens Armageddon's engine pins the locale to UTF-8 and feeds UTF-8
+    // bytes to these functions (see rtUtf8LocaleGame above). Every other title
+    // keeps the historical byte-per-char bridge, so nothing else changes.
+    static bool utf8MbsMode(void)
+    {
+        return rtUtf8LocaleGame != nullptr && rtUtf8LocaleGame() != 0;
+    }
+
     size_t bridgeWcstombs(char *dst, const uint32_t *src, size_t len)
     {
         log_trace("Intercepted wcstombs(dst=%p, src=%p, len=%zu)", dst, src, len);
@@ -2537,45 +2636,106 @@ namespace LibcBridge
             errno = EILSEQ;
             return (size_t)-1;
         }
-        size_t count = 0;
-        if (!dst)
+        if (!utf8MbsMode())
         {
-            // Count only: determine how many bytes would be written
-            while (src[count])
+            // The byte-per-char bridge every other title has always had.
+            size_t count = 0;
+            if (!dst)
+            {
+                while (src[count])
+                {
+                    if (src[count] > 255)
+                    {
+                        errno = EILSEQ;
+                        return (size_t)-1;
+                    }
+                    count++;
+                }
+                return count;
+            }
+            while (count < len && src[count])
             {
                 if (src[count] > 255)
                 {
                     errno = EILSEQ;
                     return (size_t)-1;
                 }
+                dst[count] = (char)src[count];
                 count++;
             }
+            if (count < len)
+                dst[count] = 0;
             return count;
         }
-        while (count < len && src[count])
+        size_t count = 0;
+        for (size_t i = 0; src[i]; i++)
         {
-            if (src[count] > 255)
+            char tmp[4];
+            int k;
+            // Anything that fits in a byte keeps the old single-byte output, so
+            // Latin-1 text still round-trips byte for byte. Only code points that
+            // could never be written before (CJK, from the UTF-8 decoder above)
+            // are emitted as UTF-8.
+            if (src[i] <= 0xFF)
+            {
+                tmp[0] = (char)src[i];
+                k = 1;
+            }
+            else
+                k = utf8EncodeOne(src[i], tmp);
+            if (k < 0)
             {
                 errno = EILSEQ;
                 return (size_t)-1;
             }
-            dst[count] = (char)src[count];
-            count++;
+            if (!dst)
+            {
+                count += (size_t)k;
+                continue;
+            }
+            if (count + (size_t)k > len)
+            {
+                dst[count] = 0;
+                return count;
+            }
+            memcpy(dst + count, tmp, (size_t)k);
+            count += (size_t)k;
         }
-        if (count < len)
+        if (dst && count < len)
             dst[count] = 0;
         return count;
     }
 
     size_t bridgeMbrtowc(uint32_t *pwc, const char *s, size_t n, void *ps)
     {
+        (void)ps;
         if (!s)
             return 0;
         if (n == 0)
             return (size_t)-2;
+        if (*s == 0)
+        {
+            if (pwc)
+                *pwc = 0;
+            return 0;
+        }
+        if (!utf8MbsMode())
+        {
+            if (pwc)
+                *pwc = (uint32_t)(unsigned char)*s;
+            return 1;
+        }
+        uint32_t cp;
+        const int len = utf8DecodeOne((const unsigned char *)s, n, &cp);
+        if (len <= 0)
+        {
+            if (pwc)
+                *pwc = (uint32_t)(unsigned char)*s;
+            return 1;
+        }
         if (pwc)
-            *pwc = (uint32_t)(unsigned char)*s;
-        return (*s == 0) ? 0 : 1;
+            *pwc = cp;
+        return (size_t)len;
     }
 
     int bridgeMbtowc(uint32_t *pwc, const char *s, size_t n)
@@ -2584,9 +2744,7 @@ namespace LibcBridge
             return 0;
         if (n == 0)
             return -1;
-        if (pwc)
-            *pwc = (uint32_t)(unsigned char)*s;
-        return (*s == 0) ? 0 : 1;
+        return (int)bridgeMbrtowc(pwc, s, n, nullptr);
     }
 
     size_t bridgeMbstowcs(uint32_t *dest, const char *src, size_t n)
@@ -2596,16 +2754,41 @@ namespace LibcBridge
             errno = EILSEQ;
             return (size_t)-1;
         }
-        size_t i = 0;
-        if (!dest)
-            return strlen(src);
-        for (; i < n && src[i]; i++)
+        if (!utf8MbsMode())
         {
-            dest[i] = (uint32_t)(unsigned char)src[i];
+            // The byte-per-char bridge every other title has always had.
+            size_t i = 0;
+            if (!dest)
+                return strlen(src);
+            for (; i < n && src[i]; i++)
+                dest[i] = (uint32_t)(unsigned char)src[i];
+            if (i < n)
+                dest[i] = 0;
+            return i;
         }
-        if (i < n)
-            dest[i] = 0;
-        return i;
+        const unsigned char *p = (const unsigned char *)src;
+        const size_t avail = strlen(src);
+        size_t off = 0;
+        size_t count = 0;
+        while (off < avail)
+        {
+            uint32_t cp;
+            int len = utf8DecodeOne(p + off, avail - off, &cp);
+            if (len <= 0)
+            {
+                cp = p[off];
+                len = 1;
+            }
+            if (dest && count < n)
+                dest[count] = cp;
+            count++;
+            off += (size_t)len;
+        }
+        if (!dest)
+            return count;
+        if (count < n)
+            dest[count] = 0;
+        return (count < n) ? count : n;
     }
 
     uint32_t bridgeBtowc(int c)
